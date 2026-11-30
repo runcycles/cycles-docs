@@ -19,7 +19,7 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 | Governance spec (admin) | v0.1.25.44 | 2026-11-27 |
 | `cycles-server` (runtime) | v0.1.25.62 | 2026-11-28 |
 | `cycles-server-admin` | v0.1.25.56 | 2026-11-27 |
-| `cycles-server-events` | v0.1.25.26 | 2026-11-27 |
+| `cycles-server-events` | v0.1.25.27 | 2026-11-29 |
 | `cycles-dashboard` | v0.1.25.87 | 2026-11-27 |
 
 **Client SDKs and plugins.** The language clients and plugin integrations are versioned independently from the protocol / server / dashboard tracks — they track the client API surface rather than the wire spec. Current releases:
