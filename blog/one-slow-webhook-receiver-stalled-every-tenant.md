@@ -117,19 +117,17 @@ That is a real cost of shipping a queue redesign as a series of patches. Folding
 
 ## Run the slow-receiver load test
 
-The load test needs Docker Compose and the Events Service repository. The services publish no host ports. Check out the tag, then run one worker with the published 0.1.25.32 image:
+The benchmark needs Docker with Compose v2.17 or later and nothing else from Cycles. It pulls the published worker images, builds a small Python load container and publishes no host ports. Download the [Compose file](/examples/webhook-dispatch/compose.yaml), the [load generator](/examples/webhook-dispatch/dispatch.py) and the [runner script](/examples/webhook-dispatch/run-benchmark.sh) into the same empty directory, then run:
 
 ```sh
-git clone --branch v0.1.25.32 https://github.com/runcycles/cycles-server-events.git
-cd cycles-server-events
-LOAD_COUNT=1200 docker compose -p dispatch-drill -f tools/load-test/compose.yaml \
-  up --build --scale worker=1 --attach load --exit-code-from load
-docker compose -p dispatch-drill -f tools/load-test/compose.yaml down --volumes
+sh run-benchmark.sh
 ```
 
-To reproduce the stall, add `EVENTS_IMAGE=ghcr.io/runcycles/cycles-server-events:0.1.25.27` next to `LOAD_COUNT=1200`. For the two-worker case, also add `LOAD_TENANTS=16` and change `--scale worker=1` to `--scale worker=2`. Without overrides, the harness sends 160 deliveries per trial across 8 tenants at 20 a second, with one 500 ms receiver.
+That repeats all four deployments from the table above, 0.1.25.27 and 0.1.25.32 with one worker and with two, and takes about 20 minutes. To run one deployment, pass its release, worker count and tenant count, for example `sh run-benchmark.sh 0.1.25.32 2 16`. `LOAD_COUNT=160` shortens each trial to 8 seconds of input. On Windows, use Git Bash or WSL.
 
-By default, each run prints one warm-up record and four measured trials as JSON: fast, mixed, mixed, fast. `healthy_p95_ms` excludes the slow-receiver tenant in both workloads, including the all-fast control, and `drain_after_input_s` shows how long the queues took to empty after the last enqueue. The run exits non-zero on any missing, duplicated or out-of-order delivery.
+Each deployment runs one warm-up and four measured trials: fast, mixed, mixed, fast. The script appends each measured trial to `my-results.jsonl` in the same format as our published results, so you can compare them row by row. `healthy_p95_ms` excludes the slow-receiver tenant in both workloads, including the all-fast control, and `drain_after_input_s` shows how long the queues took to empty after the last enqueue. A run fails on any missing, duplicated or out-of-order delivery, and its full Compose log stays in the directory.
+
+The load generator is copied unchanged from the Events Service repository, where the same harness can test a local build. [Load test in the Events Service repository](https://github.com/runcycles/cycles-server-events/tree/v0.1.25.32/tools/load-test)
 
 For your own webhook dispatcher, hold one receiver's response for half a second and measure the others from enqueue to receipt. If their latency grows with the length of the run, something in the send path is shared.
 
