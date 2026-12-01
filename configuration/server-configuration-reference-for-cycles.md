@@ -455,10 +455,11 @@ Do not publish either port to the internet. Keep `9980` on an internal-only Clus
 | `EVIDENCE_ALLOW_EPHEMERAL_SIGNING_KEY` | `false` | Allow the worker to generate an ephemeral signing key when no keypair is configured. Development-only; leave `false` in production. |
 | `EVIDENCE_STORE_BACKEND` | `redis` | Select the evidence-store bean. The reference service ships only `redis`; another value requires a custom `EvidenceStore` implementation in the application context. |
 | `dispatch.pending.timeout-seconds` | 5 | BLMOVE blocking timeout (reliable-queue pattern) |
-| `DISPATCH_LOOP_DELAY_MS` | `25` | Delay before the next dispatch-loop iteration |
-| `DISPATCH_ORDERING_LEASE_MS` | `120000` | Global claim/send lease. Must cover queue claim, HTTP delivery, and Redis state-write time. |
-| `DISPATCH_ORDERING_CONTENTION_BACKOFF_MS` | `500` | Backoff when another replica owns the ordering lease |
-| `DISPATCH_PROCESSING_RECOVERY_IDLE_MS` | `180000` | Minimum idle age before an in-flight delivery is eligible for recovery |
+| `DISPATCH_LOOP_DELAY_MS` | `25` | Pause after each dispatch invocation. This is not the empty-queue wait; `BLMOVE` can block for `dispatch.pending.timeout-seconds`. |
+| `DISPATCH_SEND_CONCURRENCY` | `4` | Simultaneous HTTP sends per replica (v0.1.25.28+). Set to `1` for a single sender per replica. Redis limits each tenant to one active send across all replicas, so raising it adds parallelism across tenants, not within one. |
+| `DISPATCH_ORDERING_LEASE_MS` | `120000` | Fleet-wide lease for ordered admission into per-tenant queues (v0.1.25.28+). HTTP sends run outside it. Startup rejects a value that does not exceed `dispatch.pending.timeout-seconds` plus `dispatch.http.timeout-seconds`. Through v0.1.25.27 the same lease was held through the HTTP send. |
+| `DISPATCH_ORDERING_CONTENTION_BACKOFF_MS` | `500` | Randomized half-to-full backoff after a missed ordering lease or a Redis error. Raise it if idle replicas create noticeable lease traffic. |
+| `DISPATCH_PROCESSING_RECOVERY_IDLE_MS` | `180000` | Minimum idle age before an in-flight delivery is eligible for recovery. Must exceed both `DISPATCH_ORDERING_LEASE_MS` and the pending-plus-HTTP timeout; startup rejects unsafe combinations. |
 | `DISPATCH_PROCESSING_RECOVERY_INTERVAL_MS` | `30000` | Interval between recovery passes |
 | `DISPATCH_FAILED_MAX_LEN` | `10000` | Maximum malformed/untransitionable delivery IDs retained in the quarantine list |
 | `DISPATCH_EVENT_OUTBOX_POLL_INTERVAL_MS` | `1000` | Lifecycle-event outbox polling interval |

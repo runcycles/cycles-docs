@@ -269,7 +269,11 @@ The events service uses these Redis data structures (shared with the admin serve
 | `dispatch:processing` | LIST | Events (BLMOVE) | Events (LREM / recovery) | Claimed delivery IDs retained until acknowledged |
 | `dispatch:processing:claimed_at` | ZSET | Events | Events | Claim timestamps used for idle-gated crash recovery |
 | `dispatch:processing:claim_owner` | HASH | Events | Events | Per-delivery claim-generation token that prevents a stale worker from acknowledging a successor's claim |
-| `dispatch:ordering:lock` | STRING | Events | Events | Renewable owner token for the cross-replica claim/send critical section |
+| `dispatch:ordering:lock` | STRING | Events | Events | Owner token (`SET NX PX`, released only by its owner) for ordered admission into per-tenant queues. From v0.1.25.28 it no longer covers the HTTP send. |
+| `dispatch:send:tenant:{tenantId}` | LIST | Events | Events | A tenant's admitted deliveries in dispatch order (v0.1.25.28+) |
+| `dispatch:send:ready` | LIST | Events | Events | Tenant heads eligible to send, claimed by senders on any replica. A head waits off this list while another tenant's send to the same subscription is in progress (v0.1.25.28+) |
+| `dispatch:sending` | LIST | Events | Events | Outstanding send claims, including claims that finish without an HTTP request and claims from a crashed sender awaiting recovery (v0.1.25.28+) |
+| `dispatch:sending:claimed_at` / `dispatch:sending:claim_owner` | ZSET / HASH | Events | Events | Send-claim timestamps for stale-claim recovery, and the claim-generation token that fences a stale sender (v0.1.25.28+) |
 | `dispatch:retry` | ZSET | Events (ZADD) | Events (ZRANGEBYSCORE) | Retry queue (score = timestamp) |
 | `dispatch:failed` | LIST | Events (LPUSH/LTRIM) | Operators | Bounded quarantine for corrupt delivery records |
 | `delivery:{id}` | STRING | Admin (SET) | Events (GET/SET) | Delivery record JSON (14-day TTL) |
