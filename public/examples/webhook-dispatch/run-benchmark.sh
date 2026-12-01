@@ -85,6 +85,17 @@ run() {
   # record must be complete and arrive in that order.
   expected=$((LOAD_REPEATS * 2))
   if ! awk -v release="$release" -v workers="$workers" -v expected="$expected" '
+    BEGIN {
+      # The exact field sequence dispatch.py prints with json.dumps.
+      num = "-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?"
+      n_fields = split("count target_per_s slow_ms tenants healthy_received_per_s" \
+        " healthy_pending_at_last_enqueue offered_per_s completed_per_s" \
+        " healthy_p50_ms healthy_p95_ms healthy_p99_ms" \
+        " pending_receipt_at_last_enqueue drain_after_input_s", fields, " ")
+      shape = "^[{]\"trial\": \"[0-9]+-(fast|mixed)\""
+      for (i = 1; i <= n_fields; i++) shape = shape ", \"" fields[i] "\": " num
+      shape = shape "[}]$"
+    }
     {
       start = index($0, "{\"trial\": ")
       if (start == 0) next
@@ -95,13 +106,12 @@ run() {
       first = (n % 2 == 1)
       mixed_first = (repeat % 2 == 0)
       label = repeat "-" ((first == mixed_first) ? "mixed" : "fast")
-      if (index(record, "{\"trial\": \"" label "\", ") != 1 ||
-          record !~ /"drain_after_input_s": [0-9.]+}[[:space:]]*$/) {
+      sub(/[[:space:]]+$/, "", record)
+      if (index(record, "{\"trial\": \"" label "\", ") != 1 || record !~ shape) {
         print "   unexpected trial record " n " (wanted " label ")" > "/dev/stderr"
         bad = 1
         exit 1
       }
-      sub(/[[:space:]]+$/, "", record)
       print "{\"events_image\": \"" release "\", \"workers\": " workers ", " substr(record, 2)
     }
     END { if (bad) exit 1; if (n != expected) { print "   expected " expected " measured trials but found " n + 0 > "/dev/stderr"; exit 1 } }
