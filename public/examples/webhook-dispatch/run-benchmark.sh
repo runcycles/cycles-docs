@@ -58,6 +58,10 @@ run() {
   case $release in ''|*[!0-9.]*) echo "invalid release: $release" >&2; return 2 ;; esac
   positive_int "$workers" || { echo "invalid worker count: $workers" >&2; return 2; }
   positive_int "$tenants" || { echo "invalid tenant count: $tenants" >&2; return 2; }
+  if [ "$tenants" -lt 2 ] || [ "$tenants" -gt "$LOAD_COUNT" ]; then
+    echo "tenant count must be between 2 and LOAD_COUNT ($LOAD_COUNT): $tenants" >&2
+    return 2
+  fi
 
   project="cycles-dispatch-$(echo "$release" | tr -d .)-w$workers-t$tenants-$RUN_ID"
   log="$project.log"
@@ -87,7 +91,7 @@ run() {
   if ! awk -v release="$release" -v workers="$workers" -v expected="$expected" '
     BEGIN {
       # The exact field sequence dispatch.py prints with json.dumps.
-      num = "-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?"
+      num = "-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?"
       n_fields = split("count target_per_s slow_ms tenants healthy_received_per_s" \
         " healthy_pending_at_last_enqueue offered_per_s completed_per_s" \
         " healthy_p50_ms healthy_p95_ms healthy_p99_ms" \

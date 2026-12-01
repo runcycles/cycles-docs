@@ -136,11 +136,12 @@ The Events Service delivers webhooks asynchronously. Its management port is 9980
 
 | Metric | What to watch |
 |---|---|
-| **Queue depth** (`redis-cli LLEN dispatch:pending`) | Sustained growth means delivery is falling behind. Should be near zero. |
+| **Queue depth** (`redis-cli LLEN dispatch:pending`) | Sustained growth means admission is falling behind. Should be near zero. From v0.1.25.28, admitted work waits in per-tenant queues instead; see [Webhook delivery queue depth](#webhook-delivery-queue-depth). |
 | **Delivery success rate** | Percentage of deliveries receiving HTTP 2xx. Drops indicate endpoint issues. |
 | **Retry rate** | High retry rates signal unreliable webhook endpoints or network issues. |
 | **Auto-disabled subscriptions** | Any auto-disabled subscription needs investigation — the endpoint failed repeatedly. |
 | **Delivery latency** | Time from event creation to successful delivery. Growing latency signals backlog. |
+| **Retargeted results** (`cycles_webhook_delivery_retargeted_result_total`) | Results discarded because a delivery's subscription changed during the request. A `2xx` means the original endpoint may already have acted. |
 
 ## Alerting rules
 
@@ -253,6 +254,8 @@ The events service has no `cycles_dispatch_pending_length` gauge yet. Scrape Red
   annotations:
     summary: "Webhook delivery queue depth above 100 — Events Service may be falling behind"
 ```
+
+`dispatch:pending` only covers admission. From v0.1.25.28, admitted deliveries wait in a per-tenant queue, `dispatch:send:tenant:{tenantId}`, and `dispatch:send:ready` holds the tenant heads that are eligible to send. A slow receiver grows its own tenant's queue while other tenants keep sending. Tenants that share one subscription take turns on it, so a tenant can have queued work and no ready entry while another tenant sends to the same subscription. Either way, a healthy `dispatch:pending` does not rule out one tenant's backlog. To find it, compare `LLEN dispatch:send:ready`, `LLEN dispatch:sending` (outstanding send claims) and `LLEN dispatch:send:tenant:{tenantId}` for the tenants you care about. [One slow webhook receiver stalled every tenant](/blog/one-slow-webhook-receiver-stalled-every-tenant) explains the design.
 
 For delivery success / failure rates and auto-disabled subscriptions, query the admin API (`GET /v1/admin/webhooks/{id}/deliveries?status=FAILED`) on a schedule and push the sampled counts to your metrics pipeline.
 

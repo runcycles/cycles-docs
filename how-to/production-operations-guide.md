@@ -166,11 +166,11 @@ The per-subscription retry policy (exponential backoff) defaults to `max_retries
 
 ### Running multiple instances
 
-The Events Service is safe to run as multiple instances. `BLMOVE` moves a claimed job from `dispatch:pending` to the recoverable `dispatch:processing` list, and owner-token-checked acknowledgement prevents a stale worker from removing a successor's claim. A fleet-wide ordering lease currently serializes the claim/send critical section, so replicas provide failover rather than linear webhook throughput. Delivery semantics are at least once, not exactly once â€” webhook receivers should deduplicate on the event ID.
+The Events Service is safe to run as multiple instances. `BLMOVE` moves a claimed job from `dispatch:pending` to the recoverable `dispatch:processing` list, and owner-token-checked acknowledgement prevents a stale worker from removing a successor's claim. From v0.1.25.28, a fleet-wide lease serializes only admission into per-tenant queues. Each replica runs up to `DISPATCH_SEND_CONCURRENCY` HTTP sends (default 4), and Redis allows one active send per tenant across the fleet. Sends to one shared subscription are also serialized, so added replicas raise throughput across tenants and subscriptions, but not within one tenant or one subscription. Through v0.1.25.27 the lease also covered the HTTP send, and replicas provided failover only. Delivery semantics are at least once, not exactly once â€” webhook receivers should deduplicate on the event ID.
 
 ```yaml
 cycles-events-1:
-  image: ghcr.io/runcycles/cycles-server-events:0.1.25.25
+  image: ghcr.io/runcycles/cycles-server-events:0.1.25.32
   environment:
     REDIS_HOST: redis-primary
     REDIS_PORT: 6379
@@ -178,7 +178,7 @@ cycles-events-1:
     WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY}
 
 cycles-events-2:
-  image: ghcr.io/runcycles/cycles-server-events:0.1.25.25
+  image: ghcr.io/runcycles/cycles-server-events:0.1.25.32
   environment:
     REDIS_HOST: redis-primary
     REDIS_PORT: 6379
@@ -265,6 +265,8 @@ All three services (Cycles Server, Admin Server, Events Service) are stateless â
 4. Verify health check passes (`/actuator/health/readiness` on ports 7878, 7979, and events management port 9980)
 5. Repeat for remaining instances
 
+Some Events Service releases cannot run beside older workers. Crossing 0.1.25.27, 0.1.25.28, 0.1.25.30 or 0.1.25.31 requires stopping the older workers before the new ones start, not a one-at-a-time replacement. Check the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix) before every events upgrade.
+
 The Events Service can be upgraded independently. While it is down, webhook deliveries queue in Redis and are processed when the new version starts.
 
 ### Version compatibility
@@ -275,9 +277,11 @@ The Cycles protocol is versioned (`/v1`). Minor version upgrades (e.g., 0.1.23 â
 
 If an upgrade causes issues:
 
-1. Stop the new version
-2. Start the previous version
-3. Redis state is compatible across minor versions
+1. Check the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix) for a rollback boundary. Rolling the Events Service back across 0.1.25.27, 0.1.25.28, 0.1.25.30 or 0.1.25.31 needs the upgraded workers to keep running until they drain the state older workers cannot read; follow [Rollback](/how-to/upgrading-cycles#rollback) before stopping anything.
+2. Stop the new version
+3. Start the previous version
+
+Outside those boundaries, Redis state is compatible across minor versions.
 
 ## Logging
 

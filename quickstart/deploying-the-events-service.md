@@ -35,7 +35,7 @@ docker run -d --name cycles-events \
   -e REDIS_PORT=6379 \
   -e REDIS_PASSWORD=your-redis-password \
   -e WEBHOOK_SECRET_ENCRYPTION_KEY=your-base64-key \
-  ghcr.io/runcycles/cycles-server-events:0.1.25.27
+  ghcr.io/runcycles/cycles-server-events:0.1.25.32
 ```
 
 The service does not need inbound traffic from applications or webhook targets; it sends webhook HTTP requests outbound. For local inspection, temporarily add `-p 9980:9980` and query the management endpoint from the host. In production, scrape `9980` from Prometheus on an internal network path and leave `7980` unpublished unless you have a specific internal use for the app port.
@@ -144,7 +144,7 @@ Pre-v0.1.25.9 deployments exposed `/actuator/health` on the application port 798
 3. **Redis memory is bounded** — TTLs ensure keys auto-expire even if never consumed
 4. **When the events service restarts:**
    - Stale deliveries (older than `MAX_DELIVERY_AGE_MS`, default 24h) are immediately marked FAILED
-   - Fresh deliveries are processed normally via the BLMOVE reliable queue — claimed jobs sit on `dispatch:processing` until acknowledged, and orphans idle longer than `DISPATCH_PROCESSING_RECOVERY_IDLE_MS` (default 180000 ms) are recovered back to pending
+   - Fresh deliveries are processed normally via the BLMOVE reliable queue — claimed jobs sit on `dispatch:processing` until acknowledged, and orphans idle longer than `DISPATCH_PROCESSING_RECOVERY_IDLE_MS` (default 180000 ms) are recovered back to pending. From v0.1.25.28, a stale HTTP send claim on `dispatch:sending` is instead returned to `dispatch:send:ready` at the head of its tenant's queue, so it does not reappear on `dispatch:pending`
    - `RetentionCleanupService` trims orphaned ZSET index entries hourly
 5. **No data loss for events** — event records persist in Redis for 90 days regardless of delivery status
 6. **Evidence may be temporarily unavailable** — responses can still include `cycles_evidence`, but `GET /v1/evidence/{id}` may return transient `404` until the events service signs and stores the envelope
@@ -159,13 +159,14 @@ Signing secrets are encrypted at rest with AES-256-GCM using `WEBHOOK_SECRET_ENC
 
 ## Prometheus metrics
 
-The events service publishes 17 delivery, evidence, dispatcher, and security counters plus one latency timer on `/actuator/prometheus`, served on the management port (9980 by default as of v0.1.25.9; was 7980 on pre-.9 builds).
+The events service publishes 18 delivery, evidence, dispatcher, and security counters plus one latency timer on `/actuator/prometheus`, served on the management port (9980 by default as of v0.1.25.9; was 7980 on pre-.9 builds).
 
 | Metric | Tags | Description |
 |--------|------|-------------|
 | `cycles_webhook_delivery_attempts_total` | `tenant`, `event_type` | Every outbound HTTP attempt (including retries) |
 | `cycles_webhook_delivery_success_total` | `tenant`, `event_type`, `status_code_family` (`2xx`) | Attempts that received HTTP 2xx |
 | `cycles_webhook_delivery_failed_total` | `tenant`, `event_type`, `reason` | Failed attempts, bucketed by failure reason |
+| `cycles_webhook_delivery_retargeted_result_total` | `tenant`, `event_type`, `status_code_family` | Results discarded because the delivery's subscription changed during the request (v0.1.25.29+). A `2xx` means the original endpoint may already have acted |
 | `cycles_webhook_delivery_retried_total` | `tenant`, `event_type` | Retry attempts scheduled on the `dispatch:retry` ZSET |
 | `cycles_webhook_delivery_stale_total` | `tenant` | Deliveries auto-failed by the `MAX_DELIVERY_AGE_MS` gate |
 | `cycles_webhook_delivery_dead_lettered_total` | `reason` | Delivery jobs moved to dead letter |
@@ -188,7 +189,7 @@ Alert on `cycles_webhook_subscription_auto_disabled_total` (any increase is a re
 
 ## Scaling
 
-Multiple events service instances can safely share the same `dispatch:pending` list. `BLMOVE` atomically moves a claimed delivery to `dispatch:processing`, and owner-token-checked acknowledgement prevents a stale worker from removing a successor's claim. Claims idle past `DISPATCH_PROCESSING_RECOVERY_IDLE_MS` (default `180000` ms) are recovered to pending. A fleet-wide ordering lease serializes the claim/send critical section, so additional replicas provide failover rather than higher initial-delivery throughput. Delivery remains at least once; receivers must deduplicate by event ID.
+Multiple events service instances can safely share the same `dispatch:pending` list. `BLMOVE` atomically moves a claimed delivery to `dispatch:processing`, and owner-token-checked acknowledgement prevents a stale worker from removing a successor's claim. Claims idle past `DISPATCH_PROCESSING_RECOVERY_IDLE_MS` (default `180000` ms) are recovered to pending. From v0.1.25.28, a fleet-wide lease serializes only admission into per-tenant queues. Each replica runs up to `DISPATCH_SEND_CONCURRENCY` HTTP sends (default 4), with one active send per tenant, and one per shared subscription, across the fleet. Additional replicas raise throughput across tenants and subscriptions, not within one. Through v0.1.25.27, the lease also covered the HTTP send and additional replicas provided failover only. Delivery remains at least once; receivers must deduplicate by event ID.
 
 ## Next steps
 
