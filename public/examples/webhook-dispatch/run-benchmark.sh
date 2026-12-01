@@ -17,31 +17,41 @@
 set -eu
 cd "$(dirname "$0")"
 
+positive_int() {
+  case $1 in ''|0*|*[!0-9]*) return 1 ;; esac
+}
+
 LOAD_COUNT=${LOAD_COUNT:-1200}
 LOAD_REPEATS=${LOAD_REPEATS:-2}
+positive_int "$LOAD_COUNT" || { echo "invalid LOAD_COUNT: $LOAD_COUNT" >&2; exit 2; }
+positive_int "$LOAD_REPEATS" || { echo "invalid LOAD_REPEATS: $LOAD_REPEATS" >&2; exit 2; }
 export LOAD_COUNT LOAD_REPEATS
 OUT=${OUT:-my-results.jsonl}
 RUN_ID="$(date +%Y%m%d%H%M%S)-$$"
 active=""
 child=""
 
+# Stop a running benchmark and remove its containers, volumes, network and
+# locally built load image. Returns non-zero if teardown fails.
 cleanup() {
+  result=0
   if [ -n "$child" ]; then
     kill "$child" 2> /dev/null || true
+    wait "$child" 2> /dev/null || true
     child=""
   fi
   if [ -n "$active" ]; then
-    docker compose -p "$active" -f compose.yaml down --volumes > /dev/null 2>&1 ||
-      echo "   warning: cleanup of Compose project $active failed" >&2
+    if ! docker compose -p "$active" -f compose.yaml down --volumes --rmi local > /dev/null 2>&1; then
+      echo "   cleanup of Compose project $active failed; remove it with:" >&2
+      echo "   docker compose -p $active -f compose.yaml down --volumes --rmi local" >&2
+      result=1
+    fi
     active=""
   fi
+  return "$result"
 }
-trap cleanup EXIT
+trap 'cleanup || exit 1' EXIT
 trap 'cleanup; exit 130' INT HUP TERM
-
-positive_int() {
-  case $1 in ''|0*|*[!0-9]*) return 1 ;; esac
-}
 
 run() {
   release=$1 workers=$2 tenants=$3
@@ -62,26 +72,41 @@ run() {
   child=$!
   wait "$child" || status=$?
   child=""
-  cleanup
+  teardown=0
+  cleanup || teardown=1
   if [ "$status" -ne 0 ]; then
     echo "   failed with exit code $status; see $log" >&2
     return 1
   fi
+  [ "$teardown" -eq 0 ] || return 1
 
-  # Keep measured trial records only, labelled with the deployment.
-  awk -v release="$release" -v workers="$workers" '
+  # Keep measured trial records only, labelled with the deployment. Each
+  # repeat runs fast then mixed, or mixed then fast on even repeats; every
+  # record must be complete and arrive in that order.
+  expected=$((LOAD_REPEATS * 2))
+  if ! awk -v release="$release" -v workers="$workers" -v expected="$expected" '
     {
       start = index($0, "{\"trial\": ")
       if (start == 0) next
       record = substr($0, start)
       if (index(record, "\"trial\": \"warmup\"")) next
+      n++
+      repeat = int((n - 1) / 2) + 1
+      first = (n % 2 == 1)
+      mixed_first = (repeat % 2 == 0)
+      label = repeat "-" ((first == mixed_first) ? "mixed" : "fast")
+      if (index(record, "{\"trial\": \"" label "\", ") != 1 ||
+          record !~ /"drain_after_input_s": [0-9.]+}[[:space:]]*$/) {
+        print "   unexpected trial record " n " (wanted " label ")" > "/dev/stderr"
+        bad = 1
+        exit 1
+      }
+      sub(/[[:space:]]+$/, "", record)
       print "{\"events_image\": \"" release "\", \"workers\": " workers ", " substr(record, 2)
-    }' "$log" > "$staged"
-
-  expected=$((LOAD_REPEATS * 2))
-  found=$(wc -l < "$staged" | tr -d ' ')
-  if [ "$found" -ne "$expected" ]; then
-    echo "   expected $expected measured trials but found $found; see $log" >&2
+    }
+    END { if (bad) exit 1; if (n != expected) { print "   expected " expected " measured trials but found " n + 0 > "/dev/stderr"; exit 1 } }
+  ' "$log" > "$staged"; then
+    echo "   see $log" >&2
     return 1
   fi
   if ! cat "$staged" >> "$OUT"; then
