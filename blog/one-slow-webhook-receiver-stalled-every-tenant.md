@@ -45,7 +45,7 @@ The input arrived at 20 deliveries a second for 60 seconds. With the slow receiv
 
 ## Per-tenant webhook queues instead of one lease
 
-The guarantee is per tenant, so one tenant's webhooks have no reason to wait for another's. The redesign in [PR #187](https://github.com/runcycles/cycles-server-events/pull/187) and [PR #188](https://github.com/runcycles/cycles-server-events/pull/188) keeps the fleet-wide lease only for admission and moves the HTTP send outside it.
+A per-tenant guarantee does not need a fleet-wide send lease. The redesign in [PR #187](https://github.com/runcycles/cycles-server-events/pull/187) and [PR #188](https://github.com/runcycles/cycles-server-events/pull/188) keeps the fleet-wide lease only for admission and moves the HTTP send outside it.
 
 | Step | Holds the fleet-wide lease? | What it does |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ The guarantee is per tenant, so one tenant's webhooks have no reason to wait for
 
 A sender claims from the ready list with one Lua script. The script takes an ID only if it is still first in its tenant's FIFO and first in line for its subscription. A system subscription can receive events from many tenants, so sends to one subscription are serialized across workers even when the tenants differ. The script records the worker's claim token before returning the ID. Every later write for that delivery, whether a retry schedule, an acknowledgement or a quarantine, checks that token. A worker that stalled and lost its claim cannot overwrite the work of the worker that recovered it. [Redis Lua scripting](https://redis.io/docs/latest/develop/programmability/eval-intro/) · [Why Cycles uses Redis Lua](/blog/why-cycles-runs-budget-authority-on-redis-lua)
 
-A head keeps its place in three different ways. If a worker cannot send yet, for example because a secret or the security policy is unreadable, it defers the delivery before any HTTP request, and the delivery holds its position with its followers waiting behind it. If the request was sent and needs a retry, the tenant's next delivery is promoted in the same Redis operation that schedules the retry, and the retry returns through admission when its deadline arrives. That second path is why the spec only guarantees first-attempt order. If a worker crashes mid-send, recovery reissues the stale claim at its existing position.
+Whether a head keeps its place depends on how far its send got. If a worker cannot send yet, for example because a secret or the security policy is unreadable, it defers the delivery before any HTTP request, and the delivery holds its position with its followers waiting behind it. If the request was sent and needs a retry, the tenant's next delivery is promoted in the same Redis operation that schedules the retry, and the retry returns through admission when its deadline arrives. That second path is why the spec only guarantees first-attempt order. If a worker crashes mid-send, recovery reissues the stale claim at its existing position.
 
 Tenants whose deliveries target different subscriptions now send concurrently, up to the free sender slots across the fleet. The slow tenant still sends one request at a time, because its order requires that. At 500 ms a request, its ceiling is about two deliveries a second.
 
@@ -74,7 +74,7 @@ We ran each deployment twice with 1,200 deliveries, a minute of input, on the re
 | 2 workers, 16 tenants | 0.1.25.27 | 9.70 s, 8.94 s | 17.15, 17.34 | 10.0 s, 9.3 s |
 | 2 workers, 16 tenants | 0.1.25.32 | 9.1 ms, 8.8 ms | 20.01, 20.01 | 0.02 s, 0.02 s |
 
-On one worker of 0.1.25.32, 34 requests were unread when input stopped in each run. Thirty-three belonged to the slow tenant, which was offered 2.5 deliveries a second against a ceiling of about two. The 17-second drain is that tenant working through its own FIFO. Meanwhile the healthy tenants received 17.51 deliveries a second, matching what they were offered. With 16 tenants the slow tenant stays under its ceiling, and the harness first observed empty queues about 20 ms after the last enqueue. On 0.1.25.27 the 16-tenant mix still reached a healthy p95 of about nine seconds with two workers. We did not break that shortfall down between HTTP time, Redis work and lease contention.
+On one worker of 0.1.25.32, 34 requests were unread when input stopped in both mixed runs. Thirty-three belonged to the slow tenant, which was offered 2.5 deliveries a second against a ceiling of about two. The 17-second drain is that tenant working through its own FIFO. Meanwhile the healthy tenants received 17.51 deliveries a second, matching what they were offered. With 16 tenants the slow tenant stays under its ceiling, and the harness first observed empty queues about 20 ms after the last enqueue. On 0.1.25.27 the 16-tenant mix still reached a healthy p95 of about nine seconds with two workers. We did not break that shortfall down between HTTP time, Redis work and lease contention.
 
 The new release was slower on the easy path. With every receiver answering immediately, healthy p95 on one worker was 8.4–9.9 ms on 0.1.25.32 against 4.7–6.7 ms on 0.1.25.27. The two images differ in more than the scheduler, and we have not isolated the cause.
 
@@ -103,7 +103,7 @@ The fix matches the scheme, host, port, path, query and fragment separately, so 
 | Change | Where the two services disagreed |
 | --- | --- |
 | [Events PR #195](https://github.com/runcycles/cycles-server-events/pull/195) | A path `*` matched one segment. Admin's existing patterns needed it to span nested paths. [PR #196](https://github.com/runcycles/cycles-server-events/pull/196) restored admin's behavior before release. |
-| Events 0.1.25.31 | Admin let a host `*` match IPv6 literals. The worker did not, and it also rejected IPv6 literal patterns that were not written in canonical form. Admin approved destinations the worker then refused. 0.1.25.32 aligned them. |
+| Events 0.1.25.31 | Admin let a host `*` match IPv6 literals. The worker did not, and it also rejected IPv6 literal patterns that were not written in canonical form. Admin approved destinations the worker then refused. In 0.1.25.32 the worker accepts them, and it also accepts equivalent spellings of an IPv6 literal where admin still requires the same spelling. |
 
 The governance spec gives the example `https://*.example.com/*` but does not define the glob grammar. Until it does, each service carries its own tests for the same bypass and must-match cases, and keeping them in step is a manual review item.
 
@@ -129,7 +129,7 @@ docker compose -p dispatch-drill -f tools/load-test/compose.yaml down --volumes
 
 To reproduce the stall, add `EVENTS_IMAGE=ghcr.io/runcycles/cycles-server-events:0.1.25.27` next to `LOAD_COUNT=1200`. For the two-worker case, also add `LOAD_TENANTS=16` and change `--scale worker=1` to `--scale worker=2`. Without overrides, the harness sends 160 deliveries per trial across 8 tenants at 20 a second, with one 500 ms receiver.
 
-Each run prints a warm-up line and then four trials as JSON, alternating all-fast and mixed. `healthy_p95_ms` excludes the slow tenant, and `drain_after_input_s` shows how long the queues took to empty after the last enqueue. The run exits non-zero on any missing, duplicated or out-of-order delivery.
+By default, each run prints one warm-up record and four measured trials as JSON: fast, mixed, mixed, fast. `healthy_p95_ms` excludes the slow-receiver tenant in both workloads, including the all-fast control, and `drain_after_input_s` shows how long the queues took to empty after the last enqueue. The run exits non-zero on any missing, duplicated or out-of-order delivery.
 
 For your own webhook dispatcher, hold one receiver's response for half a second and measure the others from enqueue to receipt. If their latency grows with the length of the run, something in the send path is shared.
 
