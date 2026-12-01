@@ -115,6 +115,14 @@ Releases 0.1.25.27, 0.1.25.28, 0.1.25.30 and 0.1.25.31 each required stopping al
 
 That is a real cost of shipping a queue redesign as a series of patches. Folding the series into fewer releases would have meant fewer cutovers, but each release fixed something a running fleet could hit. [Deploying the Events Service](/blog/deploying-cycles-events-service-at-scale)
 
+## The takeaway
+
+- **Scope a lock to the guarantee it protects.** The specs promise first-attempt order within a tenant. A fleet-wide lease around the HTTP send protected far more than that, and turned one slow receiver into every tenant's latency.
+- **Keep receiver time out of admission.** A worker still takes the fleet-wide lease to admit deliveries, but releases it before any HTTP request. Sends run outside it, one active head per tenant.
+- **Test recovery as part of the scheduler.** Releases 0.1.25.28 through 0.1.25.32 fixed target changes during a request, clock skew between workers, stale claims rejoining the queue, and Redis writes that failed after a receiver answered.
+- **Give a shared rule one definition.** The two allowlist matchers diverged on nested paths and then on IPv6 literals, and they still differ on equivalent IPv6 spellings. A glob grammar in the governance spec would leave less to keep in step by hand.
+- **Measure healthy receivers separately.** In both one-worker mixed runs on 0.1.25.32, the slow tenant accounted for 33 of the 34 unread requests at the end of input, while healthy-receiver p95 stayed below 9 ms.
+
 ## Run the slow-receiver load test
 
 The benchmark needs Docker with Compose v2.17 or later and nothing else from Cycles. It pulls the published worker images, builds a small Python load container and publishes no host ports. The worker images are built for `linux/amd64`. On an ARM machine, Docker runs them under emulation and the timings will differ from ours. Download these files into the same empty directory:
