@@ -117,7 +117,14 @@ That is a real cost of shipping a queue redesign as a series of patches. Folding
 
 ## Run the slow-receiver load test
 
-The benchmark needs Docker with Compose v2.17 or later and nothing else from Cycles. It pulls the published worker images, builds a small Python load container and publishes no host ports. Download the [Compose file](/examples/webhook-dispatch/compose.yaml), the [load generator](/examples/webhook-dispatch/dispatch.py) and the [runner script](/examples/webhook-dispatch/run-benchmark.sh) into the same empty directory, then run:
+The benchmark needs Docker with Compose v2.17 or later and nothing else from Cycles. It pulls the published worker images, builds a small Python load container and publishes no host ports. The worker images are built for `linux/amd64`. On an ARM machine, Docker runs them under emulation and the timings will differ from ours. Download these files into the same empty directory:
+
+- <a href="/examples/webhook-dispatch/compose.yaml" download>compose.yaml</a>, the Redis, worker and load services
+- <a href="/examples/webhook-dispatch/dispatch.py" download>dispatch.py</a>, the producer, receiver and checks
+- <a href="/examples/webhook-dispatch/run-benchmark.sh" download>run-benchmark.sh</a>, the runner
+- <a href="/examples/webhook-dispatch/LICENSE" download>LICENSE</a>, the Apache License 2.0 that covers the first two files
+
+Then run:
 
 ```sh
 sh run-benchmark.sh
@@ -125,7 +132,7 @@ sh run-benchmark.sh
 
 That repeats all four deployments from the table above, 0.1.25.27 and 0.1.25.32 with one worker and with two, and takes about 20 minutes. To run one deployment, pass its release, worker count and tenant count, for example `sh run-benchmark.sh 0.1.25.32 2 16`. `LOAD_COUNT=160` shortens each trial to 8 seconds of input. On Windows, use Git Bash or WSL.
 
-Each deployment runs one warm-up and four measured trials: fast, mixed, mixed, fast. The script appends each measured trial to `my-results.jsonl` in the same format as our published results, so you can compare them row by row. `healthy_p95_ms` excludes the slow-receiver tenant in both workloads, including the all-fast control, and `drain_after_input_s` shows how long the queues took to empty after the last enqueue. A run fails on any missing, duplicated or out-of-order delivery, and its full Compose log stays in the directory.
+Each deployment runs one warm-up and four measured trials: fast, mixed, mixed, fast. The script appends each measured trial to `my-results.jsonl` in the same format as our published results, so you can compare them row by row. `healthy_p95_ms` excludes the slow-receiver tenant in both workloads, including the all-fast control, and `drain_after_input_s` shows how long the queues took to empty after the last enqueue. A deployment fails on any missing, duplicated or out-of-order delivery, and the script then stops with a non-zero exit code. Each deployment's Compose output, including the load generator's log, stays in the directory.
 
 The load generator is copied unchanged from the Events Service repository, where the same harness can test a local build. [Load test in the Events Service repository](https://github.com/runcycles/cycles-server-events/tree/v0.1.25.32/tools/load-test)
 

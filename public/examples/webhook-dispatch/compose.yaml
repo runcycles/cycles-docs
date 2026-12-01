@@ -1,7 +1,8 @@
 # Slow-receiver webhook dispatch benchmark for the Cycles Events Service.
 # Adapted from runcycles/cycles-server-events v0.1.25.32, tools/load-test (Apache License 2.0).
-# Run ./run-benchmark.sh, or see the comments there for single-configuration commands.
-# Requires Docker Compose v2.17 or later. Publishes no host ports.
+# Run `sh run-benchmark.sh`; see the comments there for single-deployment runs.
+# Requires Docker Compose v2.17 or later. Publishes no host ports. The worker
+# images are linux/amd64 only; ARM hosts run them under emulation.
 services:
   redis:
     image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
@@ -12,6 +13,7 @@ services:
       retries: 20
   worker:
     image: ${EVENTS_IMAGE:-ghcr.io/runcycles/cycles-server-events:0.1.25.32}
+    platform: linux/amd64
     environment:
       REDIS_HOST: redis
       # Benchmark-only settings: plaintext signing secrets and delivery to the
