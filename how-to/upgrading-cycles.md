@@ -16,8 +16,8 @@ The [changelog](/changelog) is the current version and release-history authority
 | Runtime specification | `0.1.25.16` document revision | Protocol `v0.1.25` |
 | Governance specification | `0.1.25.44` | Governance `v0.1.25` |
 | Runtime server | `0.1.25.62` | Runtime specification `0.1.25.16` |
-| Admin server | `0.1.25.56` | Governance specification `0.1.25.44` |
-| Events service | `0.1.25.27` | Shared v0.1.25 Redis event, delivery, and evidence records |
+| Admin server | `0.1.25.57` | Governance specification `0.1.25.44` |
+| Events service | `0.1.25.32` | Shared v0.1.25 Redis event, delivery, and evidence records |
 | Dashboard | `0.1.25.87` | Current admin, runtime, and evidence views |
 
 Client SDK and integration versions are listed in the [current version matrix](/changelog#current-versions). They can be upgraded independently unless their release notes require a newer server feature.
@@ -40,6 +40,8 @@ The table below consolidates current v0.1.25 changes that require deployment or 
 
 | When crossing | Required action |
 |---|---|
+| Events service upgrading to `0.1.25.32` | Verify the worker can run the required Redis commands on each delivery, subscription, history and outbox key. Redis 6 can retain partial writes after a permission denial. [Terminal delivery ACL checklist](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.32/OPERATIONS.md#redis-acl-for-terminal-delivery-writes) |
+| Events service `<=0.1.25.30` to `>=0.1.25.31` | Stop older senders before starting workers that persist retry checkpoints. Before rollback, let upgraded workers drain pending checkpoints with a writable retry queue. [Worker upgrade and rollback procedure](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.32/OPERATIONS.md#upgrading-dispatch-workers) |
 | Events service `<0.1.25.27` → `>=0.1.25.27` | Stop all legacy dispatch workers before starting the new workers. To preserve per-tenant delivery order through the cutover, pause producers and drain legacy queues first. See the [worker upgrade and rollback procedure](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.27/OPERATIONS.md#upgrading-dispatch-workers). |
 | Events service `<0.1.25.9` → `>=0.1.25.9` | Move liveness, readiness, and Prometheus checks from application port `7980` to management port `9980`. Keep both ports internal. |
 | Admin server `<0.1.25.24` → `>=0.1.25.24` | Callers that depend on list ordering must pass a supported `sort_by` and `sort_dir`; budget and webhook default ordering changed. |

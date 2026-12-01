@@ -7,7 +7,7 @@ description: "Release history and current versions for the Cycles Protocol, serv
 
 Release history for the Cycles Protocol and reference implementations.
 
-## v0.1.25.x — patch releases (April-November 2026)
+## v0.1.25.x — patch releases (April-December 2026)
 
 Since the initial v0.1.25 Events & Webhooks release, each component has shipped a stream of patch releases. Wire format is stable within `0.1.x`; every change below is **additive** unless explicitly marked breaking.
 
@@ -18,8 +18,8 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 | Protocol spec (runtime) | v0.1.25 (document revision v0.1.25.16) | 2026-07-28 |
 | Governance spec (admin) | v0.1.25.44 | 2026-11-27 |
 | `cycles-server` (runtime) | v0.1.25.62 | 2026-11-28 |
-| `cycles-server-admin` | v0.1.25.56 | 2026-11-27 |
-| `cycles-server-events` | v0.1.25.27 | 2026-11-29 |
+| `cycles-server-admin` | v0.1.25.57 | 2026-11-30 |
+| `cycles-server-events` | v0.1.25.32 | 2026-12-01 |
 | `cycles-dashboard` | v0.1.25.87 | 2026-11-27 |
 
 **Client SDKs and plugins.** The language clients and plugin integrations are versioned independently from the protocol / server / dashboard tracks — they track the client API surface rather than the wire spec. Current releases:
@@ -94,6 +94,8 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Admin server (`cycles-server-admin`)
 
+- **v0.1.25.57** (2026-11-30) matches webhook allowlist patterns by URL component when subscriptions are created or updated. [Admin release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.57)
+
 - **v0.1.25.55** (2026-07-21) — Policy create and update reject negative `priority` with `400 INVALID_REQUEST`, matching governance spec revision 0.1.25.42.
 - **v0.1.25.54** (2026-07-18) — Webhook signing-secret encryption fails closed at startup when its key is missing. Plaintext storage now requires the explicit local-development opt-out `WEBHOOK_SECRET_ALLOW_PLAINTEXT=true`; existing plaintext remains readable during migration.
 - **v0.1.25.53** (2026-07-16) — Unsupported HTTP methods return the standard JSON `405 Method Not Allowed` response with `error=INVALID_REQUEST` and an RFC-compliant `Allow` header.
@@ -141,6 +143,8 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 - **v0.1.25.10** (2026-04-12) — Typed `Permission` enum + `Capabilities` class; spec-compliance hardening.
 
 ### Events service (`cycles-server-events`)
+
+- **v0.1.25.32** (2026-12-01) preserves terminal checkpoints when Redis 7 denies a write, restores delivery history after a subscription change, quarantines unreadable outbox tasks, and matches equivalent IPv6 allowlist literals. [Events release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.32)
 
 - **v0.1.25.27** (2026-11-29) — Webhook workers preserve per-tenant first-attempt order through pre-send failures and crash recovery. Evidence workers process up to 32 records per scheduled invocation. [Worker cutover and rollback](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.27/OPERATIONS.md#upgrading-dispatch-workers).
 - **v0.1.25.25** (2026-07-18) — Delivery enforces an always-on SSRF baseline for local, private, metadata, CGNAT, and IPv6 unique-local destinations. Missing secret-encryption keys fail startup; local private-network delivery and plaintext storage require explicit development opt-outs.
@@ -349,8 +353,8 @@ The default `commit_overage_policy` changed from **`REJECT`** to **`ALLOW_IF_AVA
 | `@runcycles/openclaw-budget-guard` | 0.9.0 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | Cycles Budget Guard for Claude Code | 0.2.1 | v0.1.23+, v0.1.24+, v0.1.25+; companion MCP server 0.6.1 |
 | Cycles Server (runtime) | v0.1.25.62 | Protocol v0.1.25 (runtime revision v0.1.25.16) plus CyclesEvidence v0.2.2 signer-authority layer |
-| Cycles Admin Server | v0.1.25.56 | Governance spec v0.1.25.44 |
-| Cycles Events Service | v0.1.25.27 | Shared Redis dispatch queue plus CyclesEvidence signing queue |
+| Cycles Admin Server | v0.1.25.57 | Governance spec v0.1.25.44 |
+| Cycles Events Service | v0.1.25.32 | Shared Redis dispatch queue plus CyclesEvidence signing queue |
 | Cycles Dashboard | v0.1.25.87 | Bundles admin v0.1.25.56, runtime v0.1.25.61 and events v0.1.25.26 |
 
 The four language-client versions in the compatibility table are backward-compatible with server v0.1.23. Integration packages can require a newer client or server feature; follow each package's release notes. New v0.1.24 features (budget patch, policy patch, capped `ALLOW_IF_AVAILABLE` commits) require server v0.1.24+. New v0.1.25 features (event emission, webhook delivery, events service, `policy_id` / `deny_detail` on `reservation.denied`) require server v0.1.25.
