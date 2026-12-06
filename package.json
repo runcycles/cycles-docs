@@ -9,7 +9,7 @@
     "puppeteer": "^25.19.0",
     "satori": "^0.63.2",
     "serve-static": "^2.2.1",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "vitepress": "^1.6.3",
     "vitest": "^5.1.2"
   },
