@@ -221,7 +221,7 @@ Related reading:
 - Anthropic: [Task budgets](https://platform.claude.com/docs/en/build-with-claude/task-budgets) — beta model support and advisory multi-request semantics
 - OpenAI: [Reasoning guide](https://developers.openai.com/api/docs/guides/reasoning) — Responses API, `reasoning.effort`, `reasoning_tokens` in usage, `max_output_tokens`
 - Google: [Understand and count tokens (Gemini API)](https://ai.google.dev/gemini-api/docs/tokens) — `thoughts_token_count` returned separately; output pricing includes thinking tokens
-- DeepSeek: [R1 model card](https://api-docs.deepseek.com/guides/reasoning_model) — `reasoning_content` returned alongside `content`; both billed
+- DeepSeek: [Thinking mode guide](https://api-docs.deepseek.com/guides/thinking_mode) — `reasoning_content` returned alongside `content`; usage billed on total input and output tokens ([Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing))
 
 ## Related how-to guides
 

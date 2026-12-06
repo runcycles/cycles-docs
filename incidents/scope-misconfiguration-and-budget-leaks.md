@@ -221,8 +221,8 @@ if (gaps.length > 0) {
 
 ### Alerting for scope mismatches
 
-::: warning Planned metrics — requires balance-polling sidecar
-`cycles_reservations_created_total{scope=...}` and `cycles_scope_spent_total{level=...}` are on the roadmap but not emitted by the current server builds (runtime 0.1.25.58). The server does register `cycles_*` operation counters (`cycles_reservations_*`, `cycles_events_total`, `cycles_overdraft_incurred_total`), but their tags are `decision` / `reason` / `overage_policy` / `tenant` — there is no scope label on them, nor on `http_server_requests_seconds*` — so scope-aware alerts require a sidecar that polls `GET /v1/balances` and `GET /v1/reservations` and pushes labelled gauges (`cycles_scope_spent`, `cycles_scope_allocated`, `cycles_reservations_created`) into your metrics pipeline. See [Balance-polling alerts](/how-to/monitoring-and-alerting#balance-polling-alerts-for-signals-without-a-counter). Once those gauges exist, the rules below apply as-is.
+::: warning Metrics supplied by a balance-polling sidecar
+`cycles_reservations_created_total{scope=...}` and `cycles_scope_spent_total{level=...}` are not emitted by the current server builds (runtime 0.1.25.62). The server does register `cycles_*` operation counters (`cycles_reservations_*`, `cycles_events_total`, `cycles_overdraft_incurred_total`), but their tags are outcome labels such as `decision`, `reason`, `overage_policy` and `actor_type`, plus `tenant` — there is no scope label on them, nor on `http_server_requests_seconds*` — so scope-aware alerts require a sidecar that polls `GET /v1/balances` and `GET /v1/reservations` and pushes labelled gauges (`cycles_scope_spent`, `cycles_scope_allocated`, `cycles_reservations_created`) into your metrics pipeline. See [Balance-polling alerts](/how-to/monitoring-and-alerting#balance-polling-alerts-for-signals-without-a-counter). Once those gauges exist, the rules below apply as-is.
 :::
 
 ```yaml
@@ -239,11 +239,16 @@ if (gaps.length > 0) {
     summary: "Reservations hitting scope {{ $labels.scope }} which has no budget"
 
 # Alert when a scope's spend diverges significantly from its child scopes
-# (indicates traffic bypassing child scope). Requires sidecar gauges with a level label.
+# (indicates traffic bypassing child scope). Requires sidecar gauges with level and
+# unit labels; compare one unit at a time. A tenant with no workspace series counts
+# as zero workspace spend, so spend that bypasses every workspace still alerts.
 - alert: CyclesScopeSpendMismatch
   expr: |
-    cycles_scope_spent{level="tenant"}
-    - sum(cycles_scope_spent{level="workspace"}) by (tenant)
+    sum by (tenant) (cycles_scope_spent{level="tenant", unit="USD_MICROCENTS"})
+    - (
+        sum by (tenant) (cycles_scope_spent{level="workspace", unit="USD_MICROCENTS"})
+        or on (tenant) (0 * sum by (tenant) (cycles_scope_spent{level="tenant", unit="USD_MICROCENTS"}))
+      )
     > 1000000
   for: 10m
   labels:
