@@ -103,7 +103,7 @@ services:
       - cycles
 
   dashboard:
-    image: ghcr.io/runcycles/cycles-dashboard:0.1.25.85
+    image: ghcr.io/runcycles/cycles-dashboard:0.1.25.87
     restart: unless-stopped
     # No exposed ports — only reachable through Caddy.
     environment:
@@ -123,7 +123,7 @@ services:
   # Its ADMIN_API_KEY must match cycles-admin's so admin-on-behalf-of calls
   # authenticate on both sides.
   cycles-server:
-    image: ghcr.io/runcycles/cycles-server:0.1.25.59
+    image: ghcr.io/runcycles/cycles-server:0.1.25.62
     restart: unless-stopped
     environment:
       REDIS_HOST: redis
@@ -146,7 +146,7 @@ services:
 
   # Governance plane — tenants, budgets, policies, webhooks, events, audit.
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.55
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.58
     restart: unless-stopped
     environment:
       REDIS_HOST: redis
@@ -172,7 +172,7 @@ services:
 
   # Async webhook delivery and optional CyclesEvidence signing.
   cycles-events:
-    image: ghcr.io/runcycles/cycles-server-events:0.1.25.25
+    image: ghcr.io/runcycles/cycles-server-events:0.1.25.33
     restart: unless-stopped
     environment:
       REDIS_HOST: redis

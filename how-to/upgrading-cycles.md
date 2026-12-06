@@ -14,10 +14,10 @@ The [changelog](/changelog) is the current version and release-history authority
 | Component | Current version | Compatibility target |
 |---|---:|---|
 | Runtime specification | `0.1.25.16` document revision | Protocol `v0.1.25` |
-| Governance specification | `0.1.25.44` | Governance `v0.1.25` |
+| Governance specification | `0.1.25.45` | Governance `v0.1.25` |
 | Runtime server | `0.1.25.62` | Runtime specification `0.1.25.16` |
-| Admin server | `0.1.25.57` | Governance specification `0.1.25.44` |
-| Events service | `0.1.25.32` | Shared v0.1.25 Redis event, delivery, and evidence records |
+| Admin server | `0.1.25.58` | Governance specification `0.1.25.45` |
+| Events service | `0.1.25.33` | Shared v0.1.25 Redis event, delivery, and evidence records |
 | Dashboard | `0.1.25.87` | Current admin, runtime, and evidence views |
 
 Client SDK and integration versions are listed in the [current version matrix](/changelog#current-versions). They can be upgraded independently unless their release notes require a newer server feature.
@@ -40,6 +40,7 @@ The table below consolidates current v0.1.25 changes that require deployment or 
 
 | When crossing | Required action |
 |---|---|
+| Events service `<0.1.25.33` → `>=0.1.25.33` | Before rollout, if your Redis ACL restricts commands per key, grant the worker `HEXISTS` on `dispatch:send:members` and `ZSCORE` on `dispatch:recovery:staged`. Upgrading does not wake tenant deliveries an earlier version already stranded (deliveries stay `PENDING` while a `dispatch:ordering:tenant:{tenant}` list persists and nothing is sent); run `tools/repair/readmit-stranded-tenant-head.lua` once per affected list after every worker is upgraded. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.33) |
 | Events service `<0.1.25.32` → `>=0.1.25.32` | Verify the worker can run `EVAL` with every key the terminal scripts pass, `HGET` on the claim-owner hash, and the listed commands on each delivery, subscription, history and outbox key. A missing claim-owner permission stops finalization before any write. Redis 6 can retain partial writes after a permission denial. [Terminal delivery ACL checklist](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.32/OPERATIONS.md#redis-acl-for-terminal-delivery-writes) |
 | Events service `<0.1.25.31` → `>=0.1.25.31` | Stop senders running `0.1.25.30` or earlier before starting workers that persist retry checkpoints. Before rollback, let upgraded workers drain pending checkpoints with a writable retry queue. [Worker upgrade and rollback procedure](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.32/OPERATIONS.md#upgrading-dispatch-workers) |
 | Admin `<0.1.25.57` or events `<0.1.25.31` → current | Upgrade admin and events together. A host wildcard in `allowed_url_patterns` now stays inside the hostname, so a target that matched only because the wildcard reached into its path, query or user-info is rejected on create, on updates that supply `url`, and at delivery. Review patterns for targets with nested paths or query strings. [Admin release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.57) |
