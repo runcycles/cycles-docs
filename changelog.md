@@ -20,7 +20,7 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 | `cycles-server` (runtime) | v0.1.25.62 | 2026-11-28 |
 | `cycles-server-admin` | v0.1.25.58 | 2026-12-02 |
 | `cycles-server-events` | v0.1.25.33 | 2026-12-02 |
-| `cycles-dashboard` | v0.1.25.88 | 2026-12-06 |
+| `cycles-dashboard` | v0.1.25.89 | 2026-12-06 |
 
 **Client SDKs and plugins.** The language clients and plugin integrations are versioned independently from the protocol / server / dashboard tracks — they track the client API surface rather than the wire spec. Current releases:
 
@@ -181,6 +181,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Dashboard (`cycles-dashboard`)
 
+- **v0.1.25.89** (2026-12-06) — Production Compose now passes `EVENT_TTL_DAYS` and `DELIVERY_TTL_DAYS` to the runtime as well as admin and events, so custom retention also applies to the event and delivery records the runtime creates. Defaults (90 and 14 days) and backend images are unchanged, and existing records keep their expiry. [Release notes](https://github.com/runcycles/cycles-dashboard/releases/tag/v0.1.25.89)
 - **v0.1.25.88** (2026-12-06) — Bundles runtime 0.1.25.62, admin 0.1.25.58 and events 0.1.25.33; the dashboard itself is unchanged. From the 0.1.25.87 bundle, review `allowed_url_patterns`, stop events workers outside the Compose project, and upgrade events first, then admin and runtime, then the dashboard. Rolling events back needs the drain procedure, not just an image pin change. [Release notes](https://github.com/runcycles/cycles-dashboard/releases/tag/v0.1.25.88)
 - **v0.1.25.87** (2026-11-27) — Retrying an unchanged funding request in the same open dialog reuses its idempotency key for up to 24 hours. Bundles runtime 0.1.25.61, admin 0.1.25.56 and events 0.1.25.26. Existing installations upgrade runtime and events first, then drain older admin writers and back up Redis before starting admin 0.1.25.56. Aligns with governance spec 0.1.25.44. [Release notes](https://github.com/runcycles/cycles-dashboard/releases/tag/v0.1.25.87)
 - **v0.1.25.86** (2026-11-26) — Fixes the budget **Activity** drill-down, adds **Funding activity**, loads up to 1,000 tenants in the Budgets, API Keys, Webhooks and Reservations tenant pickers, applies the tenant status and specific-parent filters server-side, keeps the budget tenant, status, search and utilization filters in the URL, and funds a budget under its own tenant rather than the list filter. [Release notes](https://github.com/runcycles/cycles-dashboard/releases/tag/v0.1.25.86)
@@ -367,7 +368,7 @@ The default `commit_overage_policy` changed from **`REJECT`** to **`ALLOW_IF_AVA
 | Cycles Server (runtime) | v0.1.25.62 | Protocol v0.1.25 (runtime revision v0.1.25.16) plus CyclesEvidence v0.2.2 signer-authority layer |
 | Cycles Admin Server | v0.1.25.58 | Governance spec v0.1.25.45 |
 | Cycles Events Service | v0.1.25.33 | Shared Redis dispatch queue from producers, per-tenant send queues, and CyclesEvidence signing queue |
-| Cycles Dashboard | v0.1.25.88 | Bundles admin v0.1.25.58, runtime v0.1.25.62 and events v0.1.25.33 |
+| Cycles Dashboard | v0.1.25.89 | Bundles admin v0.1.25.58, runtime v0.1.25.62 and events v0.1.25.33 |
 
 The four language-client versions in the compatibility table are backward-compatible with server v0.1.23. Integration packages can require a newer client or server feature; follow each package's release notes. New v0.1.24 features (budget patch, policy patch, capped `ALLOW_IF_AVAILABLE` commits) require server v0.1.24+. New v0.1.25 features (event emission, webhook delivery, events service, `policy_id` / `deny_detail` on `reservation.denied`) require server v0.1.25.
 

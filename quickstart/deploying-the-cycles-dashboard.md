@@ -103,7 +103,7 @@ services:
       - cycles
 
   dashboard:
-    image: ghcr.io/runcycles/cycles-dashboard:0.1.25.88
+    image: ghcr.io/runcycles/cycles-dashboard:0.1.25.89
     restart: unless-stopped
     # No exposed ports — only reachable through Caddy.
     environment:
