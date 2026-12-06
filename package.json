@@ -30,7 +30,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@lucide/vue": "^1.81.0",
+    "@lucide/vue": "^1.87.0",
     "feed": "^6.0.0",
     "html2canvas-pro": "^2.6.6",
     "medium-zoom": "^1.1.2",
