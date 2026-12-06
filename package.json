@@ -32,7 +32,7 @@
   "dependencies": {
     "@lucide/vue": "^1.81.0",
     "feed": "^6.0.0",
-    "html2canvas-pro": "^2.6.4",
+    "html2canvas-pro": "^2.6.6",
     "medium-zoom": "^1.1.2",
     "shiki": "^4.6.0",
     "vitepress-openapi": "^0.2.19",
