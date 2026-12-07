@@ -7,7 +7,7 @@ tags:
   - operations
   - reliability
   - redis
-description: "A staging drill traces two Cycles budget events from their writers to Redis and shows how to verify event retention before and after a Docker Compose upgrade."
+description: "A 30-day retention setting gave one Cycles budget event 90 days in Redis. Reproduce the mismatch and verify how a Compose upgrade changes expiry on new writes."
 blog: true
 sidebar: false
 featured: false
@@ -19,9 +19,9 @@ head:
 
 # Who Sets the Expiry on a Budget Event?
 
-I set event retention to 30 days, credited a test [tenant](/glossary#tenant)’s budget, then asked for a [reservation](/glossary#reservation) just above its available balance. Within seconds, the funding event had 30 days left in Redis. The denial had 90. Both records belonged to the same tenant in the same Redis database.
+I set retention for [lifecycle events](/glossary#event-webhook) to 30 days, credited a test [tenant](/glossary#tenant)’s budget, then asked for a [reservation](/glossary#reservation) just above its available balance. Within seconds, the funding event had 30 days left in Redis. The denial had 90. Both records belonged to the same tenant in the same Redis database.
 
-The difference was the process that wrote each record. In the [dashboard](/glossary#dashboard)’s production Compose bundle at v0.1.25.88, the [admin server](/glossary#admin-server) and events worker received the retention settings. The runtime server used its image defaults. The error was easy to miss because a deployment using the default of 90 days produced the expected result on both paths. [Compose fix and regression test](https://github.com/runcycles/cycles-dashboard/pull/429)
+The difference was the process that wrote each record. In the [dashboard](/glossary#dashboard)’s production Compose bundle at v0.1.25.88, the [admin server](/glossary#admin-server) and [Events Service](/glossary#events-service) received the retention settings. The [runtime server](/glossary#cycles-server) used its built-in defaults. The error was easy to miss because a deployment using the default of 90 days produced the expected result on both paths. [Compose fix and regression test](https://github.com/runcycles/cycles-dashboard/pull/429)
 
 ## Two writers set the event retention
 
@@ -29,7 +29,9 @@ A budget credit goes through the admin server. Its funding script writes the led
 
 A live reservation request goes through the runtime server. In this drill, the request exceeded the available budget and returned HTTP 409 with `BUDGET_EXCEEDED`. The runtime wrote a `reservation.denied` event and issued `EXPIRE` using its own retention setting. Both writers also added the event ID to a sorted set for the tenant. The full event lives under a separate Redis key, `event:<event_id>`. [Runtime event writer](https://github.com/runcycles/cycles-server/blob/v0.1.25.62/cycles-protocol-service/cycles-protocol-service-data/src/main/java/io/runcycles/protocol/data/repository/EventEmitterRepository.java)
 
-I measured each record’s remaining time to live (TTL) in an isolated deployment. I changed only the Compose bundle between runs, kept the Redis volume, and repeated the two requests using a fresh tenant. The v0.1.25.89 bundle passes both retention settings to the runtime. Both bundles pinned runtime 0.1.25.62, admin 0.1.25.58 and events 0.1.25.33. [Dashboard v0.1.25.89 release](https://github.com/runcycles/cycles-dashboard/pull/430)
+## Redis TTLs before and after the upgrade
+
+I measured each record’s remaining time to live (TTL) in an isolated deployment. Between runs, I kept the Redis volume and repeated the two requests with a fresh tenant. The v0.1.25.89 Compose file updates the dashboard image and passes both retention settings to the runtime. The backend images stayed at runtime 0.1.25.62, admin 0.1.25.58 and events 0.1.25.33. [Dashboard v0.1.25.89 release PR](https://github.com/runcycles/cycles-dashboard/pull/430)
 
 | Records sampled | Funding event TTL | Reservation denial TTL |
 | --- | ---: | ---: |
@@ -41,13 +43,16 @@ Thirty days is 2,592,000 seconds. The original denial lost 35 seconds between re
 
 ## Why an event can disappear from a list before it expires
 
-Suppose an operator investigates that original denial on day 31. The events worker periodically trims old members from the tenant’s event index by timestamp. With a 30-day setting, a cleanup pass can remove the denial’s ID while the underlying record still has nearly two months to live. The runtime also sweeps these indexes on its own schedule. An empty search result alone tells the operator very little about when Redis will delete the record. This is a consequence of the cleanup code. The drill above measured fresh TTLs. [Worker index cleanup](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.33/src/main/java/io/runcycles/events/service/RetentionCleanupService.java) · [Event and delivery retention](/blog/real-time-budget-alerts-for-ai-agents)
+The drill measured TTLs immediately. The cleanup code explains what an operator could see later, depending on the configured retention period.
+
+- **30 days.** The Events Service trims the tenant’s index by timestamp. On day 31, a cleanup pass can remove the original denial’s ID from the index used to list that tenant’s events, while the record still has nearly two months left in Redis. [Admin event listing](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.58/cycles-admin-service/cycles-admin-service-data/src/main/java/io/runcycles/admin/data/repository/EventRepository.java) · [Worker index cleanup](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.33/src/main/java/io/runcycles/events/service/RetentionCleanupService.java) · [Event and delivery retention](/blog/real-time-budget-alerts-for-ai-agents#retention-and-resource-management)
+- **180 days.** If the v0.1.25.88 deployment stays in place, the runtime still gives its denial a 90-day expiry. Its own scheduled cleanup also trims the shared event indexes at 90 days. An admin-written funding event could then have about 90 days left on its key even after the runtime removes its ID from the index. [Runtime retention sweep](https://github.com/runcycles/cycles-server/blob/v0.1.25.62/cycles-protocol-service/cycles-protocol-service-data/src/main/java/io/runcycles/protocol/data/repository/EventEmitterRepository.java#L59-L74)
 
 Keep the event ID when investigating a discrepancy. `ZSCORE events:<tenant_id> <event_id>` checks whether the tenant index still contains it. `TTL event:<event_id>` reports the seconds left on the record itself. A TTL of `-2` means the key is absent at the time of the check. A TTL of `-1` means the key exists with no expiry set. [Redis TTL](https://redis.io/docs/latest/commands/ttl/)
 
 ## Verify the retention policy on your deployment
 
-**Check what Compose passes to each service.** In an isolated stack, set `EVENT_TTL_DAYS=30` and `DELIVERY_TTL_DAYS=7` in the environment used by the production Compose file. The first setting controls event records. The second controls [webhook delivery](/glossary#webhook-delivery) records, which have a separate default of 14 days. This command prints only the service names and those two settings. [Dashboard deployment guide](/quickstart/deploying-the-cycles-dashboard) · [Docker Compose config](https://docs.docker.com/reference/cli/docker/compose/config/)
+**Check what Compose passes to each service.** Start with an isolated staging project configured as in the dashboard deployment guide. Use the v0.1.25.88 file as `docker-compose.prod.yml`. Set `EVENT_TTL_DAYS=30` and `DELIVERY_TTL_DAYS=7` in its `.env`. The second setting controls [webhook delivery](/glossary#webhook-delivery) records. On v0.1.25.88 the runtime would give a delivery it created its default of 14 days. The measurements above cover event records only. This command prints the service names and both settings. [v0.1.25.88 Compose file](https://github.com/runcycles/cycles-dashboard/blob/v0.1.25.88/docker-compose.prod.yml) · [Server configuration reference](/configuration/server-configuration-reference-for-cycles) · [Dashboard deployment guide](/quickstart/deploying-the-cycles-dashboard) · [Docker Compose config](https://docs.docker.com/reference/cli/docker/compose/config/)
 
 ```sh
 docker compose -f docker-compose.prod.yml config --format json |
@@ -57,9 +62,16 @@ docker compose -f docker-compose.prod.yml config --format json |
              (.value.environment.DELIVERY_TTL_DAYS // "unset")] | @tsv'
 ```
 
-**Generate both events.** Recreate the affected staging services with the new configuration. Follow the full-stack quickstart to create a test tenant, a tenant key and a budget. Its examples use separate localhost ports for the two APIs. With the production bundle, send API requests through the staging dashboard’s HTTPS origin, or publish the two backend ports on loopback in your isolated stack. I allocated 100 `USD_MICROCENTS`, credited 10 and requested 111 with a fresh reservation idempotency key. Use a live reservation with `overage_policy` set to `REJECT`. The budget credit and denial are enough for this check, even without a [webhook subscription](/glossary#webhook-subscription). [Full-stack quickstart](/quickstart/deploying-the-full-cycles-stack)
+On v0.1.25.88, the runtime row reads `unset` for both values. Start the staging stack with `docker compose -f docker-compose.prod.yml up -d --wait`.
 
-**Read the two expiry values.** Find the `budget.funded` and `reservation.denied` IDs for that tenant in the dashboard’s Events view, or read the recent IDs from the tenant index and inspect each event’s `event_type`. In an authenticated Redis CLI connected to the staging database, substitute those IDs below. [Server configuration reference](/configuration/server-configuration-reference-for-cycles)
+**Generate both events.** Use the full-stack quickstart to create a tenant, tenant key and budget. For this production bundle, use your staging dashboard’s HTTPS origin for both API base URLs. I allocated 100 `USD_MICROCENTS`, credited 10 and requested 111 in a live reservation using a fresh idempotency key. The 111 estimate exceeds the 110 available. The two events are written even without a [webhook subscription](/glossary#webhook-subscription). [Full-stack quickstart](/quickstart/deploying-the-full-cycles-stack)
+
+**Read the two expiry values.** Find the `budget.funded` and `reservation.denied` IDs for that tenant in the dashboard’s Events view, or read the recent IDs from the tenant index and inspect each event’s `event_type`. Open a Redis CLI inside the staging Redis container and substitute the IDs in the commands below.
+
+```sh
+docker compose -f docker-compose.prod.yml exec redis \
+  sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" exec redis-cli'
+```
 
 ```text
 ZRANGE events:<tenant_id> -10 -1
@@ -68,7 +80,9 @@ TTL event:<funding_event_id>
 TTL event:<denial_event_id>
 ```
 
-If you are checking an upgrade, retain one denial ID from before the rollout. Read it alongside a newly generated denial afterward. The two readings tell you which policy new writes are receiving and how long a record written under the previous policy can still be present.
+**Repeat across the upgrade.** Save both event IDs and their TTLs. In the same project directory, replace `docker-compose.prod.yml` with the v0.1.25.89 file. Keep the project name, `.env` and Redis volume. Run the configuration check again. All three services should now show `30` and `7`. Run `docker compose -f docker-compose.prod.yml up -d --wait` again so Compose recreates the services whose configuration changed. [v0.1.25.89 Compose file](https://github.com/runcycles/cycles-dashboard/blob/v0.1.25.89/docker-compose.prod.yml)
+
+Read the saved IDs, then repeat the credit and denial with a new tenant ID and fresh idempotency keys. Both new event TTLs should be close to 2,592,000 seconds. If 30 days is your deletion deadline, account separately for runtime records written before the fix. Those keys retain their original expiry. Any correction to historical records needs to use the original event timestamp when calculating the deadline.
 
 ## Resources
 
