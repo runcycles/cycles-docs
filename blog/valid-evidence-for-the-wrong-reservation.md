@@ -106,13 +106,15 @@ Three kinds of envelope can establish a denial:
 - A dry-run reserve, with `payload.reserve.request.dry_run` true and `payload.reserve.response.decision` equal to `DENY`.
 - An `error` envelope from a live reservation. Live denials never come back as `decision: DENY`. Insufficient budget comes back as an HTTP 409 with `error: BUDGET_EXCEEDED`, and other live denials, such as `OVERDRAFT_LIMIT_EXCEEDED` or `DEBT_OUTSTANDING`, are errors too. When evidence is emitted, each is an `error` artifact.
 
-The third one needs care. Require `payload.error.endpoint` to be `POST /v1/reservations`, but don't stop there. The `error` artifact can wrap any 4xx or 5xx response from decide, reserve, commit or release, and other failures share the endpoint and even the status. `409 IDEMPOTENCY_MISMATCH`, for instance, means the [idempotency key](/glossary#idempotency-key) was reused with a different request, not that budget ran out. The reference server only emits error evidence for budget and lifecycle denials, but a verifier shouldn't depend on emitter policy. Compare the code and status the denial receipt claims with `payload.error.response.error` and `payload.error.http_status`. APS's denial receipts record both, as `cycles.denial_detail.code` and, when present, `cycles.denial_detail.http_status`. Code and status establish the *kind* of failure, and many requests can get the same `409 BUDGET_EXCEEDED`. To tie the receipt to one particular request, also compare its `request_id` with `payload.error.response.request_id` when both are present.
+The third one needs care. Require `payload.error.endpoint` to be `POST /v1/reservations`, but don't stop there. The `error` artifact can wrap any 4xx or 5xx response from decide, reserve, commit or release, and other failures share the endpoint and even the status. `409 IDEMPOTENCY_MISMATCH`, for instance, means the [idempotency key](/glossary#idempotency-key) was reused with a different request, not that budget ran out. The reference server only emits error evidence for budget and lifecycle denials, but a verifier shouldn't depend on emitter policy. Compare the code and status the denial receipt claims with `payload.error.response.error` and `payload.error.http_status`. APS's denial receipts record both, as `cycles.denial_detail.code` and, when present, `cycles.denial_detail.http_status`. Code and status establish the *kind* of failure, and many requests can get the same `409 BUDGET_EXCEEDED`. To tie the receipt to one particular request, also compare `cycles.denial_detail.request_id` with `payload.error.response.request_id` when both are present.
+
+Which of the three envelopes to require depends on what the denial receipt claims. APS records this as `cycles.denial_detail.source`: `ErrorCode` for a live error, `DecisionReasonCode` for a decision. A receipt claiming a live `409 BUDGET_EXCEEDED` should need a matching `error` envelope; a `decide` envelope that happens to say `DENY` doesn't support it. For a decision-based denial, compare the claimed reason with the envelope's `reason_code` when it's present.
 
 APS has said its denial check will use these three sources and compare code and status rather than relying on the endpoint.
 
 ## Evidence correspondence in an offline verifier
 
-Putting it together, here's the order for a verifier that does all of the above. It assumes the outer receipt's own signature has already been checked, because the receipt issuer and the Cycles envelope signer are separate trust decisions. Each step assumes the previous one passed:
+Putting it together, here's the order for a verifier that does all of the above. It assumes the outer receipt has already been checked: its signature verifies and its signer is an issuer the verifier expects. The receipt issuer and the Cycles envelope signer are separate trust decisions. Each step assumes the previous one passed:
 
 ```text
 1. Hash binding      re-derive evidence_id: RFC 8785 canonical bytes with
@@ -127,9 +129,13 @@ Putting it together, here's the order for a verifier that does all of the above.
 5. Correspondence    by receipt kind:
                      permit  -> reserve: reservation_id, server_id,
                                 decision, reserved amount
-                     release -> release: reservation_id, server_id
-                     denial  -> decide DENY, dry-run reserve DENY, or
-                                error: endpoint, code, status, request_id
+                     release -> release: reservation_id, server_id,
+                                released amount
+                     denial  -> by what the receipt claims:
+                                live error -> error: endpoint, code,
+                                              status, request_id
+                                decision   -> decide or dry-run reserve
+                                              DENY: reason_code
 ```
 
 The receipt's reference is the envelope's `evidence_id`, which APS records as `cycles_evidence.cycles_evidence_id_sha256`. If step 1 fails, the envelope isn't the one the receipt committed to, and there's no point asking whether it corresponds. APS reports that case as `EVIDENCE_REF_HASH_MISMATCH` and never reaches the correspondence check, which is the right behavior. Steps 2 to 4 are what [the envelope reference](/protocol/cycles-evidence-envelopes-in-cycles#how-to-verify) and the signer post cover. Step 5 is new, and it's the receipt system's job rather than the Cycles spec's, because only the receipt system knows what its receipt claims.
