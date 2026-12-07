@@ -10,6 +10,9 @@
 - always update AUDIT.md files when making changes to server, admin, client repos
 - maintain at least 95% or higher test coverage for all code repos
 
+## Blog posts
+- For every Cycles blog post, follow the [blog workflow](.agents/skills/blog/SKILL.md) through an independent Claude review and a `SHIP` verdict on the final draft.
+
 # Build
 - Install: `npm install`
 - Dev server: `npm run dev`

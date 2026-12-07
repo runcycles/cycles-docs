@@ -1,7 +1,6 @@
 ---
 name: blog
 description: Draft, review, and publish a blog post for runcycles.io with full review cycles, SEO, fact-checking, and external research
-user-invocable: true
 ---
 
 # Blog Post Workflow
@@ -31,9 +30,9 @@ When the user invokes `/blog "topic"` or asks to write a blog post, follow this 
    - End with resource links section
 10. Save to `blog/<slug>.md`
 
-## Review goal (applies to Phases 4, 5, 6, 9a, 9b)
+## Review goal (applies to Phases 4, 5, 6 and 9a–9c)
 
-Every review pass — Claude internal cycles AND codex AND human reviewer — must check the post comprehensively across **all eight quality dimensions**:
+Internal reviews, Codex, the independent Claude reviewer and any human reviewer all use the same **eight quality dimensions**:
 
 1. **Factual accuracy** — every claim verifiable against a source-of-truth.
 2. **Credibility** — no overclaims, no hype, hedge appropriately on uncertain things.
@@ -144,13 +143,21 @@ Loop until codex returns `SHIP` or until findings are stylistic-only. Typical co
 
 Commit each applied round with `blog: apply codex round-<N> review to <slug>` and include the apply/modify/skip tally + notable changes in the body.
 
-### Phase 9b: human external reviewer
+### Phase 9b: Independent Claude review for every post
+
+Before marking any post ready to publish, start a fresh Claude review session on the actual draft. Give Claude read-only access to the article, the authoritative YAML and pinned sources for its claims, and any measurements used. Ask for findings across all eight dimensions and an explicit `SHIP` or `REVISE` verdict.
+
+With Claude Code, pipe the review prompt to `claude -p --output-format json --tools "Read,Glob,Grep" --allowedTools "Read,Glob,Grep" --strict-mcp-config`. Save the returned `session_id`. For each revision, verify the findings, record the apply/modify/skip decisions and reasons, and update the draft. Pipe the decisions and a request to reread the revised file to the same command with `--resume <session_id>`. Continue until Claude explicitly returns `SHIP` for the current draft. If a later review changes the article substantively, send that version back to Claude.
+
+Record the round count, final verdict and reviewed revision in the publication summary. If Claude cannot complete the review, report what prevented it and leave this step pending.
+
+### Phase 9c: human external reviewer
 
 When the user sends external reviewer feedback (typically from a human reader they relayed through), apply the same evaluate-on-merit rule. Repeat until the user says "publishable."
 
 ## Phase 10: Final Scoring & Summary
 
-After all review cycles (Claude internal 1–3, external research, glossary, codex 9a, human 9b) have settled and no more changes are pending, produce a **final scoring + summary** before publishing. This is a stop-and-report step — do not push the final commit or open the PR until the summary is in front of the user.
+After all review cycles (Claude internal 1–3, external research, glossary, Codex 9a, independent Claude 9b and any human feedback in 9c) have settled and no more changes are pending, produce a **final scoring + summary** before publishing. This is a stop-and-report step — do not push the final commit or open the PR until the summary is in front of the user.
 
 29. **Score the final post** on the same eight dimensions as Cycle 3, scored 1–10 each, with one short line of justification per dimension citing what was checked:
     - Factual accuracy, Credibility, Cross-links, SEO, Code accuracy, Structure & flow, Terminology, Tone & style
@@ -160,7 +167,7 @@ After all review cycles (Claude internal 1–3, external research, glossary, cod
     - Word count and frontmatter status (title chars / 51, description chars / 160)
     - Per-dimension scorecard with one-line justifications
     - Overall score
-    - Reviews performed (which cycles ran, codex round count, human reviewer round count)
+    - Reviews performed (which cycles ran, Codex and Claude round counts, Claude verdict and reviewed revision, human reviewer round count)
     - Notable changes applied / push-backs taken across all rounds, summarized
     - Any open caveats the user should know before merge (e.g. "left v0.3.1 version pin with 'current at publication' qualifier")
     - Explicit ask: "Ready to merge, or any final changes?"
