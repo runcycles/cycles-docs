@@ -23,7 +23,7 @@ head:
 
 An agent asks for authority to spend. A gateway issues a permit receipt that says the action was approved and cites a signed Cycles evidence envelope by hash. Months later an auditor runs an offline verifier over the receipt. The hash of the envelope matches the receipt's reference. The envelope's Ed25519 signature checks out against the [Cycles server](/glossary#cycles-server)'s published key. Every cryptographic check passes.
 
-The envelope is a reserve, so far so good. But its request says `dry_run: true`. A dry run evaluates the budget and reserves nothing. The receipt claims budget was held for the action. The evidence it cites proves that budget *would have been* available at that moment, which is a different claim.
+The envelope is a reserve with `decision: ALLOW`, so far so good. But its request says `dry_run: true`. A dry run evaluates the budget and reserves nothing. The receipt claims budget was held for the action. The evidence it cites proves that budget *would have been* available at that moment, which is a different claim.
 
 Nothing in that envelope was forged. It is genuine, signed evidence. It is just evidence for something other than what the receipt says.
 
@@ -31,20 +31,18 @@ Nothing in that envelope was forged. It is genuine, signed evidence. It is just 
 
 ## Signed is not the same as relevant
 
-[A 200 OK Is Not an Audit Trail](/blog/a-200-ok-is-not-an-audit-trail) made the case for [signed receipts](/concepts/cycles-evidence-verifiable-audit-for-agent-decisions), and [A Valid Signature Doesn't Tell You Who Signed It](/blog/a-valid-signature-doesnt-tell-you-who-signed-it) added the second question: is the signing key actually the server's? Both of those are about the envelope on its own. Is it intact, and did the right party sign it?
+[A 200 OK Is Not an Audit Trail](/blog/a-200-ok-is-not-an-audit-trail) made the case for [signed receipts](/concepts/cycles-evidence-verifiable-audit-for-agent-decisions), and ended with another system binding its own receipt to a Cycles `evidence_id`. [A Valid Signature Doesn't Tell You Who Signed It](/blog/a-valid-signature-doesnt-tell-you-who-signed-it) added the second question: is the signing key actually the server's? Both questions are about the envelope itself. Is it intact, and did the right party sign it?
 
-When another system's receipt cites a Cycles envelope, there is a third question: **does the cited envelope support the claim the receipt makes?** We'll call that *correspondence*. Hash binding proves the receipt points at exactly these bytes. Signature and signer authority prove the bytes came from the Cycles server. Neither says anything about whether those bytes are the right ones to point at.
+When another system's receipt cites a Cycles envelope, there is a third question: **does the cited envelope support the claim the receipt makes?** We'll call that *correspondence*. Hash binding proves the receipt points at exactly this envelope content. Signature and signer authority prove the bytes came from the Cycles server. Neither says anything about whether those bytes are the right ones to point at.
 
-This isn't hypothetical. The [Agent Passport System](https://github.com/agent-passport-system/agent-passport-system) (APS), an open protocol and SDK for agent identity, delegation and signed receipts, issues Cycles permit, release and denial receipts that bind to [CyclesEvidence](/glossary#cyclesevidence) envelopes. In October its maintainer [opened a review request](https://github.com/runcycles/cycles-protocol/issues/166) on the [Cycles protocol](/glossary#cycles-protocol): before that change, APS's TypeScript verifier could accept a permit citing an envelope from another [reservation](/glossary#reservation) or another lifecycle stage, as long as the hash and signature checks passed. They added a correspondence check (TypeScript SDK 8.0.1, Python SDK 4.3.0) with [13 published test cases](https://github.com/agent-passport-system/agent-passport-system/tree/ababe0ffc8a1383ccc00691fde6289bc1bd2e70a/tests/v2/payment-rails/cycles-correspondence-vectors), and asked whether the rule matched how Cycles intends envelopes to be used. It did, and the review raised a few more checks worth having. This post walks through all of them.
-
-It's worth saying plainly: an integrator finding this gap in their own verifier, fixing it, publishing language-neutral test cases and asking the upstream protocol to check the rule is how this is supposed to work. Most of what follows is the shape of that conversation.
+This isn't hypothetical. The [Agent Passport System](https://github.com/agent-passport-system/agent-passport-system) (APS), an open protocol and SDK for agent identity, delegation and signed receipts, issues Cycles permit, release and denial receipts that bind to [CyclesEvidence](/glossary#cyclesevidence) envelopes. In October its maintainer [opened a review request](https://github.com/runcycles/cycles-protocol/issues/166) on the [Cycles protocol](/glossary#cycles-protocol): before that change, APS's TypeScript verifier could accept a permit citing an envelope from another [reservation](/glossary#reservation) or another lifecycle stage, as long as the hash and signature checks passed. They added a correspondence check, present in TypeScript SDK 8.0.1 and Python SDK 4.3.0, with [13 published test cases](https://github.com/agent-passport-system/agent-passport-system/tree/ababe0ffc8a1383ccc00691fde6289bc1bd2e70a/tests/v2/payment-rails/cycles-correspondence-vectors), and asked whether the rule matched how Cycles intends envelopes to be used. It did, and the review raised a few more checks worth having. This post walks through all of them.
 
 ## The risk: a borrowed approval
 
 Without correspondence checks, any genuine envelope can stand in for the one that should be there. A few ways that happens without anyone forging anything:
 
 - **A different reservation.** The receipt names reservation A and cites the reserve envelope for reservation B, which was approved. Maybe A was denied, maybe it was never made.
-- **A different stage.** A permit cites a `commit` envelope for the same reservation. Commit evidence proves money was settled, not that the action was authorized beforehand.
+- **A different stage.** A permit cites a `commit` envelope for the same reservation. Commit evidence proves Cycles finalized a charge against the budget, not that the action was authorized beforehand.
 - **A dry run.** As above: the decision was real, but nothing was reserved.
 - **A different server.** The receipt cites a real reserve envelope from another Cycles deployment that happens to use the same reservation ID.
 
@@ -78,15 +76,15 @@ It's worth being precise about what the hash binding already covers. If someone 
 
 The fix needs one thing the receipt can't supply on its own: an independently expected server. If the verifier knows which Cycles deployment this receipt's issuer uses, it compares the envelope's `server_id` with that, and resolves the signer through that server's JWK Set for the key valid at the envelope's `issued_at_ms`. A `did:cycles` signer also embeds a hash of the envelope's `server_id` and the key ID, so the signer identity is tied to one server. A verifier that only checks the signature against a raw public key gets the spec's `binding_only` result. That's useful when the key was pinned in advance, but it doesn't establish which server issued the envelope.
 
-APS's maintainer has said they'll look at how the expected server is bound to the signed evidence before adding a `server_id` comparison. That's the right order: comparing `server_id` with a value taken from the same receipt or envelope adds nothing.
+APS's maintainer has said they'll look at how the expected server is bound to the signed evidence before adding a `server_id` comparison. That's the right order. Comparing `server_id` with a field in the receipt can catch the two records disagreeing, but deciding which deployment to trust has to come from the verifier's own configuration.
 
 ## Check the decision and the amount
 
-A permit carries more than a reservation ID. The APS permit in the test cases also records the decision and the reserved amount, and both can be compared directly.
+A permit carries more than a reservation ID. The APS permit in the test cases also records the decision and the reserved amount, and both can be compared directly. Neither is in APS's rule today.
 
-**Decision.** Compare the receipt's decision with `payload.reserve.response.decision`. That catches a permit that reports `ALLOW` for a reservation the server actually granted as `ALLOW_WITH_CAPS`. With caps, the action was approved with limits on [tokens](/glossary#tokens), steps, tools or cooldown, and a receipt that drops them overstates what was authorized.
+**Decision.** Compare the receipt's decision with `payload.reserve.response.decision`. That catches a permit that reports `ALLOW` for a reservation the server actually granted as `ALLOW_WITH_CAPS`. With caps, the action was approved with limits on [tokens](/glossary#token), steps, tools or cooldown, and a receipt that drops them overstates what was authorized. The APS permit doesn't record the caps themselves, so the decision is the part a verifier can compare.
 
-**Amount.** Several numbers in an envelope look like "the amount", and they mean different things:
+**Amount.** Compare the whole amount, unit as well as number. Several fields in an envelope look like "the amount", and they mean different things:
 
 | Field | What it means |
 |---|---|
@@ -96,11 +94,11 @@ A permit carries more than a reservation ID. The APS permit in the test cases al
 | `payload.commit.request.actual` | What the caller reported spending at commit |
 | `payload.commit.response.charged` | What the budget was actually debited. Can be less than `actual` under the default `ALLOW_IF_AVAILABLE` [overage policy](/glossary#overage-policy) |
 
-If APS or anyone else issues settlement receipts later, they pair with a `commit` envelope, and the amount to compare is `charged`, not `actual`.
+`reserved` is optional in the response. If it's absent, the receipt's amount can't be checked against the envelope, and the verifier should say so rather than fall back to `estimate`. If APS or anyone else later issues receipts for budget settlement, they pair with a `commit` envelope, and the amount to compare is `charged`, not `actual`.
 
 ## Denials need their own check
 
-APS's current rule skips denial receipts entirely, by design, and one of its 13 cases makes that explicit: a denial receipt citing an `ALLOW` reserve envelope verifies. That's honest about scope, but it's the weakest spot, because denials are often [the receipts that matter most](/blog/a-200-ok-is-not-an-audit-trail). A denial receipt that cites an approval proves nothing about the denial.
+APS's current rule skips denial receipts entirely, by design, and one of its 13 cases makes that explicit: a denial receipt citing an `ALLOW` reserve envelope verifies. That's honest about scope, and the consequence is worth stating: the denial receipt verifies while the envelope it cites shows no denial at all. Denials are often [the receipts that matter most](/blog/a-200-ok-is-not-an-audit-trail), so this is the next check to add.
 
 Three kinds of envelope can establish a denial:
 
@@ -108,27 +106,35 @@ Three kinds of envelope can establish a denial:
 - A dry-run reserve, with `payload.reserve.request.dry_run` true and `payload.reserve.response.decision` equal to `DENY`.
 - An `error` envelope from a live reservation. Live denials never come back as `decision: DENY`. Insufficient budget comes back as an HTTP 409 with `error: BUDGET_EXCEEDED`, and other live denials, such as `OVERDRAFT_LIMIT_EXCEEDED` or `DEBT_OUTSTANDING`, are errors too. When evidence is emitted, each is an `error` artifact.
 
-The third one needs care. Checking `payload.error.endpoint` alone isn't enough. The `error` artifact can wrap any 4xx or 5xx response from the runtime endpoints, and other failures share the endpoint and even the status. `409 IDEMPOTENCY_MISMATCH`, for instance, means the [idempotency key](/glossary#idempotency-key) was reused with a different request, not that budget ran out. The reference server only emits error evidence for budget and lifecycle denials, but a verifier shouldn't depend on emitter policy. Compare the code and status the denial receipt claims with `payload.error.response.error` and `payload.error.http_status`. APS's denial receipts already record both, as `cycles.denial_detail.code` and `cycles.denial_detail.http_status`.
+The third one needs care. Require `payload.error.endpoint` to be `POST /v1/reservations`, but don't stop there. The `error` artifact can wrap any 4xx or 5xx response from decide, reserve, commit or release, and other failures share the endpoint and even the status. `409 IDEMPOTENCY_MISMATCH`, for instance, means the [idempotency key](/glossary#idempotency-key) was reused with a different request, not that budget ran out. The reference server only emits error evidence for budget and lifecycle denials, but a verifier shouldn't depend on emitter policy. Compare the code and status the denial receipt claims with `payload.error.response.error` and `payload.error.http_status`. APS's denial receipts record both, as `cycles.denial_detail.code` and, when present, `cycles.denial_detail.http_status`. Code and status establish the *kind* of failure, and many requests can get the same `409 BUDGET_EXCEEDED`. To tie the receipt to one particular request, also compare its `request_id` with `payload.error.response.request_id` when both are present.
 
 APS has said its denial check will use these three sources and compare code and status rather than relying on the endpoint.
 
-## Where correspondence fits in a verifier
+## Evidence correspondence in an offline verifier
 
-Order matters, because each step assumes the previous one passed:
+Putting it together, here's the order for a verifier that does all of the above. It assumes the outer receipt's own signature has already been checked, because the receipt issuer and the Cycles envelope signer are separate trust decisions. Each step assumes the previous one passed:
 
 ```text
-1. Hash binding      re-derive evidence_id from the envelope's canonical bytes;
-                     it must equal both the envelope's evidence_id and the
-                     receipt's reference to it
-2. Signature         Ed25519 signature verifies
-3. Signer authority  key resolves from the expected server's JWK Set
-                     for issued_at_ms
+1. Hash binding      re-derive evidence_id: RFC 8785 canonical bytes with
+                     evidence_id and signature both set to ""; it must equal
+                     the envelope's evidence_id and the receipt's reference
+2. Signer key        resolve the key from the expected server's JWK Set for
+                     issued_at_ms (a pinned raw key gives binding_only)
+3. Signature         Ed25519 over the canonical bytes with evidence_id
+                     filled in and signature still ""
 4. Envelope shape    artifact_type matches the one payload key; reserve
                      dry-run rules hold
-5. Correspondence    stage, reservation_id, server_id, decision, amount
+5. Correspondence    by receipt kind:
+                     permit  -> reserve: reservation_id, server_id,
+                                decision, reserved amount
+                     release -> release: reservation_id, server_id
+                     denial  -> decide DENY, dry-run reserve DENY, or
+                                error: endpoint, code, status, request_id
 ```
 
-The receipt's reference is the envelope's `evidence_id`, a SHA-256 over its canonical bytes, so APS records it as `cycles_evidence_id_sha256`. If step 1 fails, the envelope isn't the one the receipt committed to, and there's no point asking whether it corresponds. APS reports that case as `EVIDENCE_REF_HASH_MISMATCH` and never reaches the correspondence check, which is the right behavior. Steps 2 to 4 are what [the envelope reference](/protocol/cycles-evidence-envelopes-in-cycles#how-to-verify) and the signer post cover; APS reports step 4 failures with its correspondence reasons, which is fine as long as they're rejected. Step 5 is new, and it's the receipt system's job rather than the Cycles spec's, because only the receipt system knows what its receipt claims.
+The receipt's reference is the envelope's `evidence_id`, which APS records as `cycles_evidence.cycles_evidence_id_sha256`. If step 1 fails, the envelope isn't the one the receipt committed to, and there's no point asking whether it corresponds. APS reports that case as `EVIDENCE_REF_HASH_MISMATCH` and never reaches the correspondence check, which is the right behavior. Steps 2 to 4 are what [the envelope reference](/protocol/cycles-evidence-envelopes-in-cycles#how-to-verify) and the signer post cover. Step 5 is new, and it's the receipt system's job rather than the Cycles spec's, because only the receipt system knows what its receipt claims.
+
+APS today covers part of this: the hash binding, the envelope signature, the stage and payload-key match, and the reservation ID for permits and releases. Its test cases expect `signature_valid` rather than resolving signer authority, and it reports shape failures with its correspondence reasons. That's a reasonable first version, and it's the part that closes the gap it found.
 
 The test cases are the most reusable part of APS's work. Here's what the 13 published ones cover (the two commit-envelope cases share a row), plus the two the maintainer has committed to adding:
 
@@ -149,7 +155,7 @@ The test cases are the most reusable part of APS's work. Here's what the 13 publ
 | *Planned:* permit cites a conforming dry-run reserve | Reject |
 | *Planned:* permit says `ALLOW`, envelope says `ALLOW_WITH_CAPS` | Reject |
 
-The altered envelopes are re-signed with a published test-only key, so the hash and signature checks pass and each failure reaches the correspondence step. That's the part that makes them useful: a test that fails at the signature check tells you nothing about correspondence. If you build a verifier that consumes CyclesEvidence, these cases are a good starting point. They contain APS receipts, so you'd need a small adapter for your own receipt format.
+The deliberately malformed envelopes are re-signed with a published test-only key, so the hash and signature checks pass and each failure reaches the correspondence step. The tampered case is the exception: it isn't re-signed, so it stops at the hash check. That's the part that makes them useful: a test that fails at the signature check tells you nothing about correspondence. If you build a verifier that consumes CyclesEvidence, these cases are a good starting point. They contain APS receipts, so you'd need a small adapter for your own receipt format.
 
 ## What correspondence can't tell you
 
