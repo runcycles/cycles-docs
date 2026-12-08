@@ -30,6 +30,7 @@ All Cycles services — Server, Admin Server, Events Service — run on the inte
 | Cycles Server | Redis | 6379 | Yes |
 | Admin Server | Redis | 6379 | Yes |
 | Events Service | Redis | 6379 | Yes |
+| Events Service | Redis | 6380 (only with [Redis TLS](#redis-tls)) | Yes |
 | Events Service | External webhook endpoints | 443 (HTTPS) | Yes |
 | Public internet | Cycles Server | 7878 | **No** |
 | Public internet | Admin Server | 7979 | **No** |
@@ -71,43 +72,78 @@ openssl rand -base64 32
 
 ### Redis TLS
 
-For environments where Redis traffic crosses network boundaries, enable TLS:
+Only the Events Service can connect to Redis over TLS (`REDIS_TLS_ENABLED=true`). The Cycles Server (v0.1.25.62) and the Admin Server (v0.1.25.58) connect in plaintext. Do **not** disable the plaintext port with `port 0`: the Cycles Server and Admin Server could no longer reach Redis.
+
+Keep Redis on a private network that only the three services can reach (see [Firewall rules](#firewall-rules)). Bind the plaintext port to a private interface; `port 6379` alone does not restrict which interfaces accept connections. If Events Service traffic crosses a network boundary, add a TLS port alongside the plaintext one:
 
 ```conf
 # redis.conf
+# Plaintext listener for the Cycles Server and Admin Server: loopback (for the
+# healthcheck) and the private interface only. Replace 10.0.0.5 with your
+# Redis host's private address.
+bind 127.0.0.1 10.0.0.5
+port 6379
+# TLS listener for the Events Service.
 tls-port 6380
-port 0  # Disable non-TLS port
 tls-cert-file /etc/redis/tls/redis.crt
 tls-key-file /etc/redis/tls/redis.key
 tls-ca-cert-file /etc/redis/tls/ca.crt
+# The Events Service does not present a client certificate.
+tls-auth-clients no
 ```
+
+Redis reads `#` only at the start of a line, so keep comments on their own lines. Then point the Events Service at the TLS port with `REDIS_PORT=6380` and `REDIS_TLS_ENABLED=true`, and allow Events Service → Redis on 6380 in your firewall. The Events Service verifies the server certificate and hostname: the certificate must cover the `REDIS_HOST` it connects to, and if it is signed by a private CA, add that CA to the Events Service JVM truststore (for example with `-Djavax.net.ssl.trustStore=...` in `JAVA_OPTS`). The `tls-ca-cert-file` setting in Redis does not change what the JVM trusts.
+
+A private network and co-location limit who can reach Redis, but the Cycles Server and Admin Server connections remain unencrypted. To encrypt them, route each connection through a TLS tunnel (for example an stunnel sidecar) that the service reaches in plaintext on the same host.
 
 ### Redis ACLs
 
-Restrict the Cycles service account to the key patterns the services actually use. All three services (Server, Admin Server, Events Service) share this account, so the pattern list must cover every prefix — omitting the event/delivery/dispatch/evidence prefixes breaks the Events Service:
+The Cycles Server and Admin Server authenticate with `REDIS_PASSWORD` alone, which Redis treats as the `default` user. Only the Events Service supports a named ACL user (`REDIS_USERNAME`). A recipe that creates a named user and sets `user default off` therefore locks out the Cycles Server and Admin Server.
+
+Restrict the `default` user instead. Give Cycles a dedicated Redis instance (it holds the budget ledger), let the services use every key, and remove the commands they never need. Write an ACL file, for example `users.acl`. Redis rejects comment lines in ACL files, so the file holds only `user` lines:
 
 ```conf
-# redis.conf
-user cycles on >${REDIS_PASSWORD} ~tenant:* ~budget:* ~budgets:* ~reservation:* ~reserve:* ~idem:* ~idempotency:* ~apikey:* ~apikeys:* ~policy:* ~policies:* ~audit:* ~event:* ~events:* ~delivery:* ~deliveries:* ~dispatch:* ~webhook:* ~webhooks:* ~evidence:* ~config:* ~replay:* +@all
-user default off
+user default on >CHANGE_ME_REDIS_PASSWORD ~* +@all -@dangerous
+user admin on >CHANGE_ME_ADMIN_PASSWORD ~* &* +@all
+user monitor on >CHANGE_ME_MONITOR_PASSWORD +ping +info
 ```
 
-Key prefixes by service:
+- **`default`** is the Cycles services' account. Its password must equal `REDIS_PASSWORD` in every service. `-@dangerous` denies administrative commands such as `FLUSHALL`, `FLUSHDB`, `KEYS`, `CONFIG`, `DEBUG`, `SHUTDOWN`, `MONITOR` and `ACL SETUSER`. The services need none of them. They use data commands, `EVAL`/`EVALSHA`, `SCRIPT LOAD`, `SCAN`, `TIME`, `BLMOVE` and connection commands such as `AUTH`, `HELLO`, `PING` and `CLIENT SETNAME`.
+- **`~*`** grants every key. The services use many key prefixes, some keys have no prefix (the Admin Server's `tenants` set), and releases add new ones, so a hand-written key-pattern list breaks services, often only after an upgrade.
+- **`admin`** is for trusted Redis administrators, including the [backup and restore runbook](./redis-backup-restore-disaster-recovery.md), which needs `CONFIG`, `BGSAVE` and `INFO`. Run its `redis-cli` commands with `--user admin --pass ...`.
+- **`monitor`** is for health probes and metrics exporters that need only `PING` and `INFO`. Add commands your exporter needs.
+- The Events Service can instead use its own named user with the same permissions as `default`, set through `REDIS_USERNAME` and `REDIS_PASSWORD`.
 
-| Service | Key prefixes |
-|---|---|
-| Cycles Server | `tenant:`, `budget:`, `reservation:`, `reserve:`, `idem:`, `apikey:`, `audit:`, `event:`, `events:`, `delivery:`, `deliveries:`, `dispatch:`, `webhook:`, `webhooks:`, `evidence:` |
-| Admin Server | `tenant:`, `budget:`, `budgets:`, `apikey:`, `apikeys:`, `policy:`, `policies:`, `audit:`, `event:`, `events:`, `delivery:`, `deliveries:`, `dispatch:`, `webhook:`, `webhooks:`, `replay:`, `idem:`, `config:` |
-| Events Service | `event:`, `events:`, `delivery:`, `deliveries:`, `dispatch:`, `webhook:`, `evidence:`, `config:` |
+In Docker Compose, mount the file and replace only `--requirepass` with `--aclfile`. Keep persistence on and keep the existing data volume, or Redis starts with an empty ledger. Give the Redis container `REDIS_PASSWORD` so its healthcheck can authenticate as `default`:
+
+```yaml
+redis:
+  image: redis:7-alpine
+  command: ["redis-server", "--appendonly", "yes", "--aclfile", "/etc/redis/users.acl"]
+  environment:
+    REDIS_PASSWORD: ${REDIS_PASSWORD}
+  volumes:
+    - redis-data:/data
+    - ./users.acl:/etc/redis/users.acl:ro
+  healthcheck:
+    test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep -q PONG"]
+```
+
+If you start Redis from a `redis.conf`, such as the TLS configuration above, add `aclfile /etc/redis/users.acl` to that file instead.
+
+This setup was tested on Redis 7 with Cycles Server v0.1.25.62, Admin Server v0.1.25.58 and Events Service v0.1.25.33. Tenant, API key and budget setup, reserve, extend, commit, events, decide, funding and webhook delivery all ran with no ACL denials.
 
 ### Disable dangerous commands
+
+The ACL above already denies these commands to the Cycles services. Renaming a command removes it for every client, including the `admin` user:
 
 ```conf
 rename-command FLUSHDB ""
 rename-command FLUSHALL ""
 rename-command DEBUG ""
-rename-command CONFIG ""
 ```
+
+Don't rename `CONFIG` if you use the backup and restore runbook: it reads and sets configuration with `CONFIG GET` and `CONFIG SET`.
 
 ## API key management
 
