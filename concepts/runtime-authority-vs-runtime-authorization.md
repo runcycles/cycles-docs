@@ -60,7 +60,7 @@ The first column is the authorization / intent-policy layer. AgentCore and Akeyl
 
 ## Better together
 
-A production stack wires both layers in the order shown above. Cycles supplies API keys with permission scopes (`reservations:create`, `balances:read`, `admin:write`, etc.) for the runtime plane, and identity-based authorization tools handle the upstream question of whether the agent identity is allowed to obtain those keys in the first place.
+A production stack wires both layers in the order shown above. Cycles supplies API keys with permission scopes (`reservations:create`, `reservations:commit`, `balances:read`, etc.) for the runtime plane, and identity-based authorization tools handle the upstream question of whether the agent identity is allowed to obtain those keys in the first place.
 
 Concrete example — a SaaS deploying customer-support agents:
 

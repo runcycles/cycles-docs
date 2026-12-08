@@ -177,7 +177,7 @@ Every destructive action is one-click with a confirmation and a blast-radius sum
 | Emergency tenant-wide freeze | Tenant detail | Bulk freeze across all budgets for the tenant |
 | Close tenant (cascades owned objects, v0.1.25.43+) | Tenants / Tenant detail | `PATCH /v1/admin/tenants/{id}` — dashboard shows cascade preview before confirming |
 
-Force-release uses dual authentication — the dashboard's nginx routes `/v1/reservations*` to `cycles-server:7878` and the runtime server validates both keys before executing. The audit log tags the action with `metadata.actor_type=admin_on_behalf_of`. See [Force-Releasing Stuck Reservations](/how-to/force-releasing-stuck-reservations-as-an-operator) for the underlying flow.
+Force-release runs as an admin-on-behalf-of call: the dashboard's nginx routes `/v1/reservations*` to `cycles-server:7878`, and the runtime server authorizes the release with `X-Admin-API-Key` alone, without a tenant key or tenant permission check. The audit log tags the action with `metadata.actor_type=admin_on_behalf_of`. See [Force-Releasing Stuck Reservations](/how-to/force-releasing-stuck-reservations-as-an-operator) for the underlying flow.
 
 ## Events investigation
 

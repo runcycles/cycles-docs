@@ -122,7 +122,7 @@ Two exceptions are deliberately public (`security: []`): `GET /v1/evidence/{evid
 
 Three reservation operations additionally accept admin dual auth via `AdminKeyAuth` (`X-Admin-API-Key` header, the same header the governance-admin spec uses): `listReservations` (`GET /v1/reservations`), `getReservation` (`GET /v1/reservations/{reservation_id}`), and `releaseReservation` (`POST /v1/reservations/{reservation_id}/release`) — the operator use case is inspecting and force-releasing reservations across tenants, with the admin-driven release audited as `actor_type=admin_on_behalf_of`.
 
-The reference server uses a permissions model with named scopes (`reservations:create`, `balances:read`, `admin:write`, etc.). Alternative implementations can use any equivalent authorization model as long as tenant isolation holds.
+The reference server uses a permissions model with named scopes (`reservations:create`, `reservations:commit`, `balances:read`, etc.), enforced on runtime endpoints since v0.1.25.60. Alternative implementations can use any equivalent authorization model as long as tenant isolation holds.
 
 ## Reference points
 

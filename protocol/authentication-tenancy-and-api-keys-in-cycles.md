@@ -154,7 +154,7 @@ Tenant-scoped keys should carry only these permissions:
 
 ### Granular admin permissions (12)
 
-Admin-plane operations use granular admin permissions rather than the legacy wildcards: `admin:tenants:read`, `admin:tenants:write`, `admin:budgets:read`, `admin:budgets:write`, `admin:policies:read`, `admin:policies:write`, `admin:apikeys:read`, `admin:apikeys:write`, `admin:webhooks:read`, `admin:webhooks:write`, `admin:events:read`, and `admin:audit:read`.
+The governance spec also defines 12 granular admin permissions: `admin:tenants:read`, `admin:tenants:write`, `admin:budgets:read`, `admin:budgets:write`, `admin:policies:read`, `admin:policies:write`, `admin:apikeys:read`, `admin:apikeys:write`, `admin:webhooks:read`, `admin:webhooks:write`, `admin:events:read`, and `admin:audit:read`. They are reserved for backward compatibility with legacy keys and SHOULD NOT be assigned to new tenant keys. The reference servers accept them at key creation but no endpoint checks them, so they grant no access. Operator endpoints accept only `X-Admin-API-Key`.
 
 ### Default permission set
 
@@ -162,7 +162,7 @@ When `permissions` is omitted from the API key creation request, the server assi
 
 Only the webhook and event self-service permissions (`webhooks:read`, `webhooks:write`, `events:read`) are excluded from the default set and must be explicitly granted.
 
-If a request requires a permission the API key does not have, the governance server returns `403` with error code `INSUFFICIENT_PERMISSIONS` (defined in the governance spec, not the protocol spec).
+If a request requires a permission the API key does not have, the governance server returns `403` with error code `INSUFFICIENT_PERMISSIONS` (defined in the governance spec, not the protocol spec). The runtime server (v0.1.25.60+) returns `403` with error code `FORBIDDEN` and a message naming the missing permission.
 
 ### Key prefixes
 
