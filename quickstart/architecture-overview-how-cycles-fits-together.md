@@ -88,7 +88,7 @@ The optional [Cycles Admin Dashboard](/quickstart/deploying-the-cycles-dashboard
 - Creates and revokes API keys with granular permissions
 - Creates budget ledgers and handles funding operations (credit, debit, reset, reset_spent, repay debt)
 - Defines policies (caps, rate limits, TTL overrides) matched by scope patterns — **stored for future runtime enforcement; not yet evaluated by the Cycles Server in v0**
-- Validates API keys (used by the Cycles Server for authentication)
+- Issues API keys and offers a validation endpoint (`POST /v1/auth/validate`); the Cycles Server validates keys itself against the shared Redis
 - Maintains an audit log of all administrative operations
 
 **Modules:**
@@ -124,20 +124,20 @@ Requires a key created via the admin API with the appropriate [permissions](/how
 | `/v1/admin/budgets` | POST | `budgets:write` |
 | `/v1/admin/budgets` | GET | `budgets:read` |
 | `/v1/admin/budgets/fund` | POST | `budgets:write` |
-| `/v1/admin/policies` | POST, PATCH | `policies:write` |
+| `/v1/admin/policies` (POST), `/v1/admin/policies/{policy_id}` (PATCH) | POST, PATCH | `policies:write` |
 | `/v1/admin/policies` | GET | `policies:read` |
 | `/v1/balances` | GET | `balances:read` |
-| `/v1/reservations` | GET | `reservations:list` |
+| `/v1/reservations`, `/v1/reservations/{id}` | GET | `reservations:list` |
 | `/v1/reservations` | POST | `reservations:create` |
 | `/v1/reservations/{id}/commit` | POST | `reservations:commit` |
 | `/v1/reservations/{id}/release` | POST | `reservations:release` |
 | `/v1/reservations/{id}/extend` | POST | `reservations:extend` |
-| `/v1/decide` | POST | *(valid key only)* |
-| `/v1/events` | POST | *(valid key only)* |
+| `/v1/decide` | POST | `reservations:create` |
+| `/v1/events` | POST | `reservations:create` and `reservations:commit` |
 
 PATCH `/v1/admin/budgets` (budget settings) is `X-Admin-API-Key`-only — it is not available to tenant keys. The legacy `admin:write` / `admin:read` permissions act as wildcards that satisfy any `*:write` / `*:read` requirement, but new keys should carry the granular permissions (`budgets:write`, `policies:write`, etc.) instead.
 
-Note that the admin server enforces these per-endpoint permissions on the governance plane. The reference runtime server (port 7878) does **not** enforce per-endpoint permissions on the runtime plane — it checks key validity and tenant match only, so the `reservations:*` permission strings on runtime endpoints document the spec's intent rather than reference-server behavior.
+Both servers enforce these permissions. The runtime server (port 7878) has enforced them since v0.1.25.60: a tenant key must carry every permission listed for the endpoint, and a request without one gets 403 `FORBIDDEN` (the Admin Server returns 403 `INSUFFICIENT_PERMISSIONS`). The admin-on-behalf-of reservation routes authenticated with `X-Admin-API-Key` skip this check. On the runtime, the legacy `admin:read` permission satisfies `balances:read`, but nothing substitutes for the `reservations:*` permissions. Operators re-issuing older keys can turn runtime enforcement off temporarily with `cycles.auth.enforce-permissions=false`; see [Upgrading Cycles](/how-to/upgrading-cycles).
 
 ::: tip Which header do I use?
 If the endpoint manages **identity**, fleet-level audit, admin-only budget state, or operator force-release → `X-Admin-API-Key`.

@@ -5,7 +5,7 @@ description: "Create, manage, and rotate API keys in Cycles with tenant isolatio
 
 # API Key Management in Cycles
 
-Every request to the Cycles server requires an API key. This page explains how API keys work, how to create and manage them, and how they relate to tenant isolation.
+Tenant operations on the Cycles Server and Admin Server require a tenant API key in `X-Cycles-API-Key`; operator endpoints require the server-configured `X-Admin-API-Key` instead. A few Cycles Server endpoints need no key: the liveness and readiness probes, evidence retrieval and the signer JWKS. This page explains how API keys work, how to create and manage them, and how they relate to tenant isolation.
 
 ## How API keys work
 
@@ -57,15 +57,15 @@ curl -X POST http://localhost:7979/v1/admin/api-keys \
 
 | Permission | Grants | Default |
 |---|---|---|
-| `reservations:create` | Create new reservations | Yes |
-| `reservations:commit` | Commit existing reservations | Yes |
+| `reservations:create` | Create reservations; also required for `POST /v1/decide` and `POST /v1/events` | Yes |
+| `reservations:commit` | Commit reservations; also required for `POST /v1/events` | Yes |
 | `reservations:release` | Release existing reservations | Yes |
 | `reservations:extend` | Extend reservation TTL | Yes |
-| `reservations:list` | List reservations | Yes |
+| `reservations:list` | List reservations and read one by ID | Yes |
 | `balances:read` | Query balance information | Yes |
 | `webhooks:write` | Create, update, delete, and test tenant webhooks at `/v1/webhooks` | No |
 | `webhooks:read` | List tenant webhooks and delivery history | No |
-| `events:read` | Query tenant event stream at `/v1/events` | No |
+| `events:read` | Query the tenant event stream (`GET /v1/events` on the admin server) | No |
 
 **Tenant budget/policy permissions** (v0.1.25.6+):
 
@@ -87,22 +87,7 @@ curl -X POST http://localhost:7979/v1/admin/api-keys \
 `admin:write` acts as a server-level wildcard — it satisfies any `*:write` permission requirement. This means pre-v0.1.25.6 keys with `admin:write` continue to work without migration even after granular permissions were introduced. `admin:read` does NOT satisfy `*:write`.
 :::
 
-**Admin granular permissions** (v0.1.25+ — finer-grained alternative to admin wildcards):
-
-| Permission | Grants |
-|---|---|
-| `admin:tenants:read` | Read tenant details |
-| `admin:tenants:write` | Create and update tenants |
-| `admin:budgets:read` | List and read budgets |
-| `admin:budgets:write` | Create, fund, and update budgets |
-| `admin:policies:read` | List and read policies |
-| `admin:policies:write` | Create and update policies |
-| `admin:apikeys:read` | List API keys |
-| `admin:apikeys:write` | Create and revoke API keys |
-| `admin:webhooks:read` | List admin webhook subscriptions and deliveries |
-| `admin:webhooks:write` | Create, update, delete, test, and replay admin webhooks |
-| `admin:events:read` | Query admin event stream |
-| `admin:audit:read` | Query audit logs |
+**Granular admin permissions** (legacy, grant no access): `admin:tenants:read`, `admin:tenants:write`, `admin:budgets:read`, `admin:budgets:write`, `admin:policies:read`, `admin:policies:write`, `admin:apikeys:read`, `admin:apikeys:write`, `admin:webhooks:read`, `admin:webhooks:write`, `admin:events:read` and `admin:audit:read`. The governance spec keeps these values for backward compatibility with legacy keys. Key creation accepts them, but no endpoint checks them, and they don't satisfy the tenant permissions above (unlike the `admin:read`/`admin:write` wildcards). Use the tenant permissions, or the `X-Admin-API-Key` for operator endpoints.
 
 > **Defaults:** When no permissions are specified at key creation, the key receives 10 default permissions: the 6 runtime permissions (`reservations:create`, `reservations:commit`, `reservations:release`, `reservations:extend`, `reservations:list`, `balances:read`) plus `budgets:read`, `budgets:write`, `policies:read`, `policies:write`. Webhook, event, and admin permissions must be explicitly requested.
 
@@ -288,7 +273,8 @@ Track which keys are making requests. If a key is compromised, revoke it immedia
 |---|---|---|
 | `UNAUTHORIZED` | 401 | Missing `X-Cycles-API-Key` header, or key is invalid/revoked/expired |
 | `FORBIDDEN` | 403 | Key is valid but `subject.tenant` does not match the key's tenant |
-| `INSUFFICIENT_PERMISSIONS` | 403 | Key is valid but lacks the required permission for the endpoint (e.g., calling `POST /v1/admin/budgets/fund` without `budgets:write`) |
+| `INSUFFICIENT_PERMISSIONS` | 403 | Admin Server: key is valid but lacks the required permission for the endpoint (e.g., calling `POST /v1/admin/budgets/fund` without `budgets:write`) |
+| `FORBIDDEN` | 403 | Cycles Server: key is valid but lacks a required permission (e.g., `POST /v1/events` without `reservations:commit`); the message names the missing permission |
 
 ## Next steps
 
