@@ -1,16 +1,16 @@
 ---
 title: "Integrating Cycles with Flask"
-description: "Add budget management to a Flask application using error handlers, per-tenant isolation, and preflight budget checks with Cycles."
+description: "Add budget management to a Flask application using error handlers, per-customer budgets, and preflight budget checks with Cycles."
 ---
 
 # Integrating Cycles with Flask
 
-This guide shows how to add budget management to a Flask application using error handlers, per-tenant isolation, and preflight budget checks.
+This guide shows how to add budget management to a Flask application using error handlers, per-customer budgets, and preflight budget checks.
 
 ## Prerequisites
 
 ```bash
-pip install runcycles flask
+pip install runcycles flask flask-login  # Flask-Login for the authentication example
 ```
 
 ```bash
@@ -82,11 +82,12 @@ PRICE_PER_OUTPUT_TOKEN = 1_000
     action_kind="llm.completion",
     action_name="gpt-4o",
     unit="USD_MICROCENTS",
-    # Subject fields accept callables (runcycles 0.4.0+): resolved from the
-    # call's arguments before the reservation is created
-    tenant=lambda prompt, **kw: kw.get("tenant", "acme"),
+    # Subject fields accept callables (runcycles 0.4.0+), resolved from the
+    # call's arguments before the reservation is created. tenant is not set
+    # here, so it comes from the client config (CYCLES_TENANT).
+    workspace=lambda prompt, **kw: kw["customer_id"],
 )
-def guarded_llm_call(prompt: str, max_tokens: int = 1024, tenant: str = "acme") -> dict:
+def guarded_llm_call(prompt: str, max_tokens: int = 1024, *, customer_id: str) -> dict:
     ctx = get_cycles_context()
     if ctx and ctx.has_caps() and ctx.caps.max_tokens:
         max_tokens = min(max_tokens, ctx.caps.max_tokens)
@@ -109,7 +110,8 @@ def guarded_llm_call(prompt: str, max_tokens: int = 1024, tenant: str = "acme") 
 @app.route("/chat", methods=["POST"])
 def chat():
     body = request.get_json()
-    result = guarded_llm_call(body["prompt"])
+    # get_customer_id is defined in Per-customer budgets below
+    result = guarded_llm_call(body["prompt"], customer_id=get_customer_id())
     return jsonify({"response": result["content"]})
 ```
 
@@ -118,6 +120,7 @@ def chat():
 Use `client.decide()` with a `before_request` hook to check budget before processing expensive requests:
 
 ```python
+import os
 import uuid
 from flask import request, jsonify, g
 from runcycles import DecisionRequest, Subject, Action, Amount, Unit
@@ -129,14 +132,17 @@ def budget_preflight():
     if request.path not in BUDGET_GUARDED_PATHS:
         return None
 
-    tenant = request.headers.get("X-Tenant-ID", "acme")
-    g.tenant = tenant
+    g.customer_id = get_customer_id()  # see Per-customer budgets below
 
     response = client.decide(DecisionRequest(
         idempotency_key=str(uuid.uuid4()),
-        subject=Subject(tenant=tenant, app="my-flask-api"),
-        action=Action(kind="api.request", name=request.path),
-        estimate=Amount(unit=Unit.USD_MICROCENTS, amount=1_000_000),
+        subject=Subject(
+            tenant=os.environ["CYCLES_TENANT"],
+            workspace=g.customer_id,
+        ),
+        action=Action(kind="llm.completion", name="gpt-4o"),
+        # Close to guarded_llm_call's estimate for a typical prompt
+        estimate=Amount(unit=Unit.USD_MICROCENTS, amount=1_100_000),
     ))
 
     if response.is_success:
@@ -147,34 +153,44 @@ def budget_preflight():
     return None
 ```
 
-## Per-tenant isolation
+Give the preflight the same subject and action as the guarded call and a similar estimate, so both check the same budgets; if you set other subject defaults such as `CYCLES_APP`, add them to the preflight subject too. The preflight is advisory: the reservation that follows is what enforces the budget, and it can still deny. A `decide()` call that fails (for example a network error) is not a `DENY`, so this hook lets the request through. Return an error instead if you prefer to fail closed.
 
-Extract the tenant from request headers and scope budgets per tenant. The `tenant=lambda ...` callable on the `guarded_llm_call` decorator above (runcycles 0.4.0+) reads the `tenant` keyword argument on each call and scopes the reservation's subject to that tenant:
+## Per-customer budgets
+
+Each API key belongs to one Cycles tenant, and the server rejects a subject whose `tenant` differs from the key's with 403 `FORBIDDEN`. With one app-wide key (`CYCLES_API_KEY`), keep `tenant` at your `CYCLES_TENANT` and put each end customer in a lower subject field such as `workspace`. Take the customer ID from the authenticated user or session, never from a request header the caller controls: a caller could otherwise spend another customer's budget. The `workspace=lambda ...` callable on the `guarded_llm_call` decorator above (runcycles 0.4.0+) reads the `customer_id` keyword argument on each call. The `/chat` route and the preflight hook both get it from one helper:
 
 ```python
-from flask import request, g
+from flask import abort, g
+# Assumes Flask-Login is already set up on this app (a LoginManager with a
+# user_loader), or substitute your own authentication.
+from flask_login import current_user
 
-@app.before_request
-def extract_tenant():
-    g.tenant = request.headers.get("X-Tenant-ID", "acme")
-
-@app.route("/chat", methods=["POST"])
-def chat():
-    body = request.get_json()
-    result = guarded_llm_call(body["prompt"], tenant=g.tenant)
-    return jsonify({"response": result["content"]})
+def get_customer_id() -> str:
+    if not current_user.is_authenticated:
+        abort(401)
+    # Replace with your own user -> customer account mapping.
+    customer_id = current_user.customer_id
+    if customer_id is None or customer_id == "":
+        # Never fall back to the tenant-wide budget for an unmapped user.
+        abort(403)
+    return str(customer_id)  # e.g. a UUID column
 ```
 
-Each tenant's requests are charged against their own budget scope. Subject callables that return `None` fall back to the client-config default (`CYCLES_TENANT`).
+Create a budget for each customer at `tenant:<your tenant>/workspace:<customer_id>` (see [Budget Allocation and Management](/how-to/budget-allocation-and-management-in-cycles)). Scopes without a budget are skipped, so without one the customer's calls are limited only by the budgets that do exist on their path, such as the tenant-wide budget. Use stable customer IDs of at most 128 letters, digits, `.`, `_` or `-` that start and end with a letter or digit (the admin server rejects other budget scopes) and stay unique after lowercasing: the server lowercases scope values, so `TeamA` and `teama` would share one budget. UUIDs meet all of these.
+
+If each customer needs its own Cycles tenant (separate API keys, balances and admin access), use one API key per tenant and pick the client from the authenticated customer; see [Building a Multi-Tenant AI SaaS](/how-to/multi-tenant-saas-with-cycles).
 
 ## Budget dashboard endpoint
 
-Expose per-tenant budget information:
+Expose the signed-in customer's budget:
 
 ```python
-@app.route("/budget/<tenant_id>")
-def get_budget(tenant_id):
-    response = client.get_balances(tenant=tenant_id)
+@app.route("/budget")
+def get_budget():
+    response = client.get_balances(
+        tenant=os.environ["CYCLES_TENANT"],
+        workspace=get_customer_id(),
+    )
     if not response.is_success:
         return jsonify({"error": response.error_message}), 500
     return jsonify(response.body)
@@ -186,7 +202,7 @@ def get_budget(tenant_id):
 - **Initialize at app startup** — create the client once, store in `app.config`.
 - **Map HTTP errors** — `BudgetExceededError` → 402, retryable errors → 429.
 - **Preflight with `before_request`** — lightweight budget check before expensive work.
-- **Isolate tenants** — use `g.tenant` from request headers.
+- **Budget per customer** — keep `tenant` at the API key's tenant and put the authenticated customer in `workspace`; never trust a tenant or customer ID from a request header.
 - **Set a default client** — avoids passing `client=` to every `@cycles` decorator.
 
 ## Next steps

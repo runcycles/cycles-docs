@@ -230,27 +230,32 @@ let app = Router::new()
     .with_state(client);
 ```
 
-## Multi-tenant routing
+## Per-customer budgets
 
-Extract tenant from request headers and scope budgets per-tenant:
+Each API key belongs to one Cycles tenant, and the server rejects a subject whose `tenant` differs from the key's with 403 `FORBIDDEN`. With one app-wide key, keep `tenant` at the client's configured tenant and put each end customer in `workspace`. Take the customer ID from your authentication layer, never from a request header the caller controls: a caller could otherwise spend another customer's budget.
 
 ```rust
-use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::extract::{Extension, State};
 use runcycles::{CyclesClient, with_cycles, WithCyclesConfig, models::*};
+
+/// Inserted into request extensions by your authentication middleware.
+#[derive(Clone)]
+struct Customer {
+    id: String,
+}
 
 async fn chat(
     State(client): State<CyclesClient>,
-    headers: HeaderMap,
+    Extension(customer): Extension<Customer>,
     body: String,
 ) -> Result<String, AppError> {
-    let tenant = headers.get("X-Tenant-ID")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(AppError::missing_tenant())?;
-
     let config = WithCyclesConfig::new(Amount::usd_microcents(2_000_000))
         .action("llm.completion", "gpt-4o")
-        .subject(Subject { tenant: Some(tenant.into()), ..Default::default() });
+        .subject(Subject {
+            tenant: client.config().tenant.clone(),
+            workspace: Some(customer.id),
+            ..Default::default()
+        });
 
     let reply = with_cycles(&client, config, |_ctx| async move {
         let result = call_llm(&body).await?;
@@ -260,6 +265,8 @@ async fn chat(
     Ok(reply)
 }
 ```
+
+Create a budget for each customer at `tenant:<your tenant>/workspace:<customer id>` (see [Budget Allocation and Management](/how-to/budget-allocation-and-management-in-cycles)). Scopes without a budget are skipped, so without one the customer's calls are limited only by the budgets that do exist on their path, such as the tenant-wide budget. Use stable customer IDs of at most 128 letters, digits, `.`, `_` or `-` that start and end with a letter or digit (the admin server rejects other budget scopes) and stay unique after lowercasing: the server lowercases scope values, so `TeamA` and `teama` would share one budget. UUIDs meet all of these. If each customer needs its own Cycles tenant, use one API key (and one `CyclesClient`) per tenant and pick the client from the authenticated customer; see [Building a Multi-Tenant AI SaaS](/how-to/multi-tenant-saas-with-cycles).
 
 ## Environment-based configuration
 

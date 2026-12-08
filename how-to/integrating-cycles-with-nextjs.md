@@ -7,7 +7,7 @@ description: "Add budget governance to a Next.js application with per-route budg
 
 This guide shows how to add budget governance to a Next.js application using API routes, server actions, and client-side error handling.
 
-For streaming patterns with the Vercel AI SDK, see [Integrating with Vercel AI SDK](/how-to/integrating-cycles-with-vercel-ai-sdk). This guide covers the broader Next.js integration: route-level guards, server actions, per-tenant isolation, and shared client setup.
+For streaming patterns with the Vercel AI SDK, see [Integrating with Vercel AI SDK](/how-to/integrating-cycles-with-vercel-ai-sdk). This guide covers the broader Next.js integration: route-level guards, server actions, per-customer budgets, and shared client setup.
 
 ## Prerequisites
 
@@ -124,16 +124,29 @@ Next.js middleware runs in the Edge Runtime, which does not support Node.js APIs
 // app/api/chat/route.ts
 import { NextResponse } from "next/server";
 import { cyclesClient } from "@/lib/cycles";
+import { getCustomerId, AuthError } from "@/lib/customer";
 
 export async function POST(req: Request) {
-  const tenant = req.headers.get("x-tenant-id") ?? "acme";
+  let customerId: string;
+  try {
+    customerId = await getCustomerId(); // see Per-customer budgets below
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    throw err;
+  }
 
   // Preflight: check budget before doing expensive work
   const preflight = await cyclesClient.decide({
     idempotency_key: crypto.randomUUID(),
-    subject: { tenant, app: "my-nextjs-app" },
-    action: { kind: "api.request", name: "/api/chat" },
-    estimate: { unit: "USD_MICROCENTS", amount: 1_000_000 },
+    subject: {
+      tenant: process.env.CYCLES_TENANT!,
+      workspace: customerId,
+    },
+    // Same action and estimate as the guarded call below
+    action: { kind: "llm.completion", name: "gpt-4o" },
+    estimate: { unit: "USD_MICROCENTS", amount: 2_000_000 },
   });
 
   if (preflight.isSuccess) {
@@ -151,6 +164,8 @@ export async function POST(req: Request) {
   // ... your withCycles-wrapped LLM call here ...
 }
 ```
+
+Use the same subject fields as the guarded call (add any other configured defaults, such as `CYCLES_APP`). The preflight is advisory: the reservation that follows is what enforces the budget, and it can still deny. A `decide()` call that fails (for example a network error) is not a `DENY`, so this check lets the request through. Return an error instead if you prefer to fail closed.
 
 ## Server Actions with budget governance
 
@@ -193,46 +208,99 @@ export async function summarize(text: string) {
 }
 ```
 
-## Per-tenant isolation
+## Per-customer budgets
 
-Extract the tenant from request headers or auth context:
+Each API key belongs to one Cycles tenant, and the server rejects a subject whose `tenant` differs from the key's with 403 `FORBIDDEN`. With one app-wide key (`CYCLES_API_KEY`), keep `tenant` at your `CYCLES_TENANT` and put each end customer in a lower subject field such as `workspace`. Take the customer ID from the authenticated session, never from a request header the caller controls: a caller could otherwise spend another customer's budget.
 
 ```typescript
-// lib/tenant.ts
-import { headers } from "next/headers";
+// lib/customer.ts
+import { auth } from "@/auth"; // your authentication library, e.g. Auth.js
 
-export async function getTenant(): Promise<string> {
-  const headerList = await headers();
-  return headerList.get("x-tenant-id") ?? "acme";
+export class AuthError extends Error {
+  constructor(public status: 401 | 403, message: string) {
+    super(message);
+  }
+}
+
+export async function getCustomerId(): Promise<string> {
+  const session = await auth();
+  const email = session?.user?.email;
+  if (!email) throw new AuthError(401, "unauthenticated");
+  // Look up the customer account for this user in your own database.
+  const customerId = await findCustomerIdForUser(email);
+  // Never fall back to the tenant-wide budget for an unmapped user.
+  if (!customerId) throw new AuthError(403, "no_customer_account");
+  return customerId;
 }
 ```
 
-Use it in API routes to scope budget per tenant:
+Use it in API routes to charge each customer's budget. When you budget per customer, use this in place of the route-level guard above, pass the same `customerId` to the preflight `decide()` so both check the same scope, and charge the Server Action the same way:
 
 ```typescript
 // app/api/chat/route.ts
-import { getTenant } from "@/lib/tenant";
+import { NextResponse } from "next/server";
+import { withCycles, getCyclesContext, BudgetExceededError } from "runcycles";
+import { cyclesClient } from "@/lib/cycles";
+import { getCustomerId, AuthError } from "@/lib/customer";
+
+export const runtime = "nodejs";
+
+// Wrap once at module scope; the customer is passed per call.
+const generate = withCycles(
+  {
+    client: cyclesClient,
+    actionKind: "llm.completion",
+    actionName: "gpt-4o",
+    // tenant is not set here, so it comes from the client config (CYCLES_TENANT).
+    workspace: (_prompt: string, customerId: string) => customerId,
+    estimate: () => 2_000_000,
+    actual: (r: any) => r.usage.prompt_tokens * 250 + r.usage.completion_tokens * 1000,
+  },
+  async (prompt: string, _customerId: string) => {
+    // Respect a token cap returned with ALLOW_WITH_CAPS
+    const ctx = getCyclesContext();
+    const cap = ctx?.caps?.maxTokens;
+    const maxTokens = cap !== undefined ? Math.min(1024, cap) : 1024;
+    const response = await callLLM(prompt, maxTokens); // your LLM call
+    if (ctx) {
+      ctx.metrics = {
+        tokensInput: response.usage.prompt_tokens,
+        tokensOutput: response.usage.completion_tokens,
+      };
+    }
+    return response;
+  },
+);
 
 export async function POST(req: Request) {
-  const tenant = await getTenant();
+  let customerId: string;
+  try {
+    customerId = await getCustomerId();
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    throw err;
+  }
+  const { prompt } = await req.json();
 
-  const generate = withCycles(
-    {
-      client: cyclesClient,
-      actionKind: "llm.completion",
-      actionName: "gpt-4o",
-      tenant,
-      estimate: () => 2_000_000,
-      actual: (r: any) => r.usage.prompt_tokens * 250 + r.usage.completion_tokens * 1000,
-    },
-    async () => { /* LLM call */ },
-  );
-
-  // ...
+  try {
+    const result = await generate(prompt, customerId);
+    return NextResponse.json({ content: result.content });
+  } catch (err) {
+    if (err instanceof BudgetExceededError) {
+      return NextResponse.json({ error: "budget_exceeded" }, { status: 402 });
+    }
+    throw err;
+  }
 }
 ```
 
-`tenant` (and the other subject fields: `workspace`, `app`, `workflow`, `agent`, `toolset`) is a top-level `withCycles` option that overrides the client config default. Since 0.3.0 it also accepts a callable — `tenant: (...args) => string` — resolved per call from the wrapped function's arguments.
+`workspace` (like the other subject fields: `tenant`, `app`, `workflow`, `agent`, `toolset`) is a top-level `withCycles` option that overrides the client config default. Since 0.3.0 it also accepts a callable — `workspace: (...args) => string` — resolved per call from the wrapped function's arguments, which lets you create the wrapper once instead of on every request.
+
+Create a budget for each customer at `tenant:<your tenant>/workspace:<customerId>` (see [Budget Allocation and Management](/how-to/budget-allocation-and-management-in-cycles)). Scopes without a budget are skipped, so without one the customer's calls are limited only by the budgets that do exist on their path, such as the tenant-wide budget. Use stable customer IDs of at most 128 letters, digits, `.`, `_` or `-` that start and end with a letter or digit (the admin server rejects other budget scopes) and stay unique after lowercasing: the server lowercases scope values, so `TeamA` and `teama` would share one budget. UUIDs meet all of these.
+
+If each customer needs its own Cycles tenant (separate API keys, balances and admin access), use one API key per tenant and pick the client from the authenticated customer; see [Building a Multi-Tenant AI SaaS](/how-to/multi-tenant-saas-with-cycles).
 
 ## Client-side error handling
 
@@ -274,7 +342,7 @@ export function Chat() {
 - **Singleton client in `lib/cycles.ts`.** Share one `CyclesClient` across all routes and server actions.
 - **`withCycles` for API routes and server actions.** Wraps LLM calls with automatic reserve → execute → commit.
 - **Route-handler preflight.** Do budget checks at the start of API routes or server actions; do not use the Node client from Edge middleware.
-- **Per-tenant with headers.** Extract tenant from `x-tenant-id` header for multi-tenant budget isolation.
+- **Budget per customer.** Keep `tenant` at the API key's tenant and put the authenticated customer in `workspace`; never trust a tenant or customer ID from a request header.
 - **402 is an app-layer choice, not a Cycles convention.** Cycles signals budget exhaustion at the protocol layer (`DENY` / `BudgetExceededError`); returning 402 to the browser is one valid translation.
 - **Use `runtime = "nodejs"`.** Required for `AsyncLocalStorage` support used by the Cycles client context.
 

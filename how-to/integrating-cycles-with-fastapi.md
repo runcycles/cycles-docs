@@ -1,11 +1,11 @@
 ---
 title: "Integrating Cycles with FastAPI"
-description: "Add budget management to a FastAPI application using middleware, dependency injection, and per-tenant isolation with Cycles."
+description: "Add budget management to a FastAPI application using middleware, dependency injection, and per-customer budgets with Cycles."
 ---
 
 # Integrating Cycles with FastAPI
 
-This guide shows how to add budget management to a FastAPI application using middleware, dependency injection, per-tenant isolation, and exception handling.
+This guide shows how to add budget management to a FastAPI application using middleware, dependency injection, per-customer budgets, and exception handling.
 
 ## Prerequisites
 
@@ -76,50 +76,58 @@ async def protocol_error_handler(request: Request, exc: CyclesProtocolError):
     )
 ```
 
-## Preflight middleware
+## Preflight dependency
 
-Use `client.decide()` to check budget before processing expensive requests. This avoids starting work that will be denied:
+Use `client.decide()` to check budget before processing expensive requests. This avoids starting work that will be denied. Running the check as a dependency, rather than as HTTP middleware, means it runs after authentication and sees the same customer as the route:
 
 ```python
+import os
 import uuid
+from fastapi import Depends, HTTPException
 from runcycles import DecisionRequest, Subject, Action, Amount, Unit
 
-@app.middleware("http")
-async def budget_preflight(request: Request, call_next):
-    if request.url.path not in ("/chat", "/summarize"):
-        return await call_next(request)
+def get_customer_id(user=Depends(get_current_user)) -> str:
+    # get_current_user is your authentication dependency.
+    # Replace with your own user -> customer account mapping.
+    if user.customer_id is None or user.customer_id == "":
+        # Never fall back to the tenant-wide budget for an unmapped user.
+        raise HTTPException(status_code=403, detail="no customer account")
+    return str(user.customer_id)  # e.g. a UUID column
 
-    tenant = request.headers.get("X-Tenant-ID", "acme")
+async def budget_preflight(
+    request: Request,
+    customer_id: str = Depends(get_customer_id),
+) -> None:
     client = request.app.state.cycles_client
 
     response = await client.decide(DecisionRequest(
         idempotency_key=str(uuid.uuid4()),
-        subject=Subject(tenant=tenant, app="my-api"),
-        action=Action(kind="api.request", name=request.url.path),
-        estimate=Amount(unit=Unit.USD_MICROCENTS, amount=1_000_000),
+        subject=Subject(
+            tenant=os.environ["CYCLES_TENANT"],
+            workspace=customer_id,
+        ),
+        action=Action(kind="llm.completion", name="gpt-4o"),
+        # Same estimate as guarded_llm_call below (default max_tokens=256)
+        estimate=Amount(unit=Unit.USD_MICROCENTS, amount=256_000),
     ))
 
     if response.is_success:
         decision = response.get_body_attribute("decision")
         if decision == "DENY":
-            return JSONResponse(
-                status_code=402,
-                content={"error": "budget_exceeded"},
-            )
-
-    return await call_next(request)
+            raise HTTPException(status_code=402, detail="budget_exceeded")
 ```
 
-## Per-tenant isolation
+Add it to the routes that do expensive work, for example `@app.get("/chat", dependencies=[Depends(budget_preflight)])`. FastAPI caches a dependency within one request, so `get_customer_id` runs once even when the route also asks for it. Give the preflight the same subject and action as the guarded call and a similar estimate, so both check the same budgets; if you set other subject defaults such as `CYCLES_APP`, add them to the preflight subject too. The preflight is advisory: the reservation that follows is what enforces the budget, and it can still deny. A `decide()` call that fails (for example a network error) is not a `DENY`, so this check lets the request through; raise an error instead if you prefer to fail closed.
 
-Use Cycles' subject hierarchy to isolate budgets per tenant. Extract the tenant from request headers, and pass it through to a subject callable on the decorator — subject fields on `@cycles` accept callables (runcycles 0.4.0+) that are invoked with the decorated function's arguments at reservation time:
+## Per-customer budgets
+
+Each API key belongs to one Cycles tenant, and the server rejects a subject whose `tenant` differs from the key's with 403 `FORBIDDEN`. With one app-wide key (`CYCLES_API_KEY`), keep `tenant` at your `CYCLES_TENANT` and put each end customer in a lower subject field such as `workspace`. Take the customer ID from the authenticated user or session, never from a request header the caller controls: a caller could otherwise spend another customer's budget. Subject fields on `@cycles` accept callables (runcycles 0.4.0+) that are invoked with the decorated function's arguments at reservation time:
 
 ```python
-from fastapi import Header, Depends
+from fastapi import Depends
 from runcycles import cycles, get_cycles_context, CyclesMetrics
 
-def get_tenant(x_tenant_id: str = Header(default="acme")) -> str:
-    return x_tenant_id
+# get_customer_id and budget_preflight are defined in Preflight dependency above.
 
 @cycles(
     estimate=lambda prompt, **kw: kw.get("max_tokens", 256) * 1_000,
@@ -127,32 +135,39 @@ def get_tenant(x_tenant_id: str = Header(default="acme")) -> str:
     action_kind="llm.completion",
     action_name="gpt-4o",
     unit="USD_MICROCENTS",
-    # Resolved from this call's kwargs; returning None falls back to the
-    # client-config default (CYCLES_TENANT)
-    tenant=lambda prompt, **kw: kw.get("tenant", "acme"),
+    # tenant is not set here, so it comes from the client config (CYCLES_TENANT).
+    workspace=lambda prompt, customer_id: customer_id,
 )
-async def guarded_llm_call(prompt: str, tenant: str = "acme") -> dict:
+async def guarded_llm_call(prompt: str, customer_id: str) -> dict:
     ...
 
-@app.get("/chat")
-async def chat(prompt: str, tenant: str = Depends(get_tenant)):
-    result = await guarded_llm_call(prompt, tenant=tenant)
+@app.get("/chat", dependencies=[Depends(budget_preflight)])
+async def chat(prompt: str, customer_id: str = Depends(get_customer_id)):
+    result = await guarded_llm_call(prompt, customer_id=customer_id)
     return {"response": result["content"]}
 ```
 
-Each tenant's requests are charged against their own budget scope. If you need control beyond what the decorator offers (custom reservation lifecycles, streaming), drop down to the programmatic client — see [Handling Streaming Responses](/how-to/handling-streaming-responses-with-cycles).
+Create a budget for each customer at `tenant:<your tenant>/workspace:<customer_id>` (see [Budget Allocation and Management](/how-to/budget-allocation-and-management-in-cycles)). Scopes without a budget are skipped, so without one the customer's calls are limited only by the budgets that do exist on their path, such as the tenant-wide budget. Use stable customer IDs of at most 128 letters, digits, `.`, `_` or `-` that start and end with a letter or digit (the admin server rejects other budget scopes) and stay unique after lowercasing: the server lowercases scope values, so `TeamA` and `teama` would share one budget. UUIDs meet all of these.
+
+If each customer needs its own Cycles tenant (separate API keys, balances and admin access), use one API key per tenant and pick the client from the authenticated customer; see [Building a Multi-Tenant AI SaaS](/how-to/multi-tenant-saas-with-cycles).
+
+If you need control beyond what the decorator offers (custom reservation lifecycles, streaming), drop down to the programmatic client — see [Handling Streaming Responses](/how-to/handling-streaming-responses-with-cycles).
 
 ## Budget dashboard endpoint
 
-Expose per-tenant budget information:
+Expose the signed-in customer's budget:
 
 ```python
+import os
 from fastapi import HTTPException
 
-@app.get("/budget/{tenant_id}")
-async def get_budget(tenant_id: str, request: Request):
+@app.get("/budget")
+async def get_budget(request: Request, customer_id: str = Depends(get_customer_id)):
     client = request.app.state.cycles_client
-    response = await client.get_balances(tenant=tenant_id)
+    response = await client.get_balances(
+        tenant=os.environ["CYCLES_TENANT"],
+        workspace=customer_id,
+    )
     if not response.is_success:
         raise HTTPException(status_code=500, detail=response.error_message)
     return response.body
@@ -164,12 +179,12 @@ async def get_budget(tenant_id: str, request: Request):
 - **Manage lifecycle with lifespan** — create the client on startup, close on shutdown.
 - **Map HTTP errors** — `BudgetExceededError` → 402, retryable errors → 429.
 - **Preflight with `decide()`** — lightweight budget check before expensive work.
-- **Isolate tenants** — use the `Subject.tenant` field from request headers.
+- **Budget per customer** — keep `tenant` at the API key's tenant and put the authenticated customer in `workspace`; never trust a tenant or customer ID from a request header.
 - **Set a default client** — avoids passing `client=` to every `@cycles` decorator.
 
 ## Full example
 
-See [`examples/fastapi_integration.py`](https://github.com/runcycles/cycles-client-python/blob/main/examples/fastapi_integration.py) for a complete, runnable server.
+See [`examples/fastapi_integration.py`](https://github.com/runcycles/cycles-client-python/blob/main/examples/fastapi_integration.py) for a complete, runnable server. It is a single-tenant demo that reads the tenant from a request header; in production, derive the customer from authentication as shown above.
 
 ## Next steps
 
