@@ -12,3 +12,7 @@
 ^https?://(?:www\.)?mckinsey\.com/
 ^https?://(?:www\.)?washingtonpost\.com/
 ^https?://(?:www\.)?globenewswire\.com/
+
+# Serves a certificate chain that Lychee cannot verify (UnknownIssuer since
+# December 6, 2026); the page loads in browsers. Recheck manually during content audits.
+^https?://sky\.cs\.berkeley\.edu/project/mast/?$
