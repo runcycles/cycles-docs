@@ -52,10 +52,10 @@ Need the full setup? See [Deploy the Full Stack — Create an API key](/quicksta
 Before writing any code, confirm the Cycles Server is reachable:
 
 ```bash
-curl -sf http://localhost:7878/actuator/health | jq .
+curl -sf http://localhost:7878/actuator/health/readiness | jq .
 ```
 
-You should see `{"status":"UP"}`. If this fails, check that the server is running per [Deploy the Full Stack](/quickstart/deploying-the-full-cycles-stack).
+You should see `{"status":"UP"}`. The readiness probe needs no key; the aggregate `/actuator/health` returns 401 without the `X-Admin-API-Key` header. If this fails, check that the server is running per [Deploy the Full Stack](/quickstart/deploying-the-full-cycles-stack).
 
 ::: info Two API key types
 Cycles uses two different authentication headers:
