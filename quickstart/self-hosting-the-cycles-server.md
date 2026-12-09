@@ -38,16 +38,14 @@ The fastest way to get the Cycles server running. No Java or Maven required:
 
 ```bash
 cd cycles-server
-# Generate each missing secret once into an owner-only .env
-( umask 077; touch .env; chmod 600 .env
-  add() { grep -q "^$1=." .env || { v=$(openssl rand "$2" "$3") && echo "$1=$v" >> .env; }; }
-  add REDIS_PASSWORD -hex 32
-  add ADMIN_API_KEY -hex 32 )
-set -a; . ./.env; set +a   # load the saved values into this shell
+# First run only: create an owner-only .env with generated secrets
+[ -e .env ] || ( umask 077
+  r=$(openssl rand -hex 32) && a=$(openssl rand -hex 32) &&
+  printf 'REDIS_PASSWORD=%s\nADMIN_API_KEY=%s\n' "$r" "$a" > .env )
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-Rerunning the block keeps the existing values, so restarts and upgrades reuse the same credentials. Loading `.env` into the shell keeps exported variables from overriding it, and gives later commands `$ADMIN_API_KEY`; in a new shell, run `set -a; . ./.env; set +a` from `cycles-server` again. `.env` holds secrets: keep it out of version control (the `cycles-server` repository doesn't ignore it).
+Compose reads `.env` on every run, so restarts and upgrades reuse the same credentials. If you already run Cycles with these values exported or in an existing `.env`, the block leaves them alone: exported variables take precedence over `.env`, and an existing file is never rewritten. `.env` holds secrets: keep it out of version control (the `cycles-server` repository doesn't ignore it).
 
 This pulls the runtime image pinned in `docker-compose.prod.yml` (`ghcr.io/runcycles/cycles-server:0.1.25.62` at the time of writing) and starts it with Redis. The prod compose file requires `REDIS_PASSWORD` and `ADMIN_API_KEY` to be set and fails fast if either is missing.
 
@@ -70,20 +68,18 @@ This uses `docker-compose.yml` which builds from source via the multi-stage Dock
 
 To run the Cycles Server, Admin Server and Events Service together, use one of the full-stack compose files in `cycles-server`.
 
-**GHCR images.** `docker-compose.full-stack.prod.yml` requires three secrets and fails fast if any is missing. This block adds any that are missing to the same `.env` file and keeps existing values:
+**GHCR images.** `docker-compose.full-stack.prod.yml` requires three secrets and fails fast if any is missing. On a fresh checkout, this block creates `.env` with all three:
 
 ```bash
 cd cycles-server
-( umask 077; touch .env; chmod 600 .env
-  add() { grep -q "^$1=." .env || { v=$(openssl rand "$2" "$3") && echo "$1=$v" >> .env; }; }
-  add REDIS_PASSWORD -hex 32
-  add ADMIN_API_KEY -hex 32
-  add WEBHOOK_SECRET_ENCRYPTION_KEY -base64 32 )
-set -a; . ./.env; set +a
+# First run only: create an owner-only .env with generated secrets
+[ -e .env ] || ( umask 077
+  r=$(openssl rand -hex 32) && a=$(openssl rand -hex 32) && w=$(openssl rand -base64 32) &&
+  printf 'REDIS_PASSWORD=%s\nADMIN_API_KEY=%s\nWEBHOOK_SECRET_ENCRYPTION_KEY=%s\n' "$r" "$a" "$w" > .env )
 docker compose -f docker-compose.full-stack.prod.yml up -d
 ```
 
-If you already run these compose files with exported values, write those values into `.env` first, so the block keeps them instead of generating new ones. Keep `WEBHOOK_SECRET_ENCRYPTION_KEY` stable across deployments. The admin server encrypts webhook signing secrets with it before storing them in Redis, and the Events Service decrypts them with the same key. A new key on a redeploy leaves the services healthy, but signed webhook deliveries fail.
+If `.env` already exists, for example from the runtime-only quick start, the block leaves it alone: add a `WEBHOOK_SECRET_ENCRYPTION_KEY=` line yourself, with the output of `openssl rand -base64 32` as the value, unless you already export one. Keep `WEBHOOK_SECRET_ENCRYPTION_KEY` stable across deployments. The admin server encrypts webhook signing secrets with it before storing them in Redis, and the Events Service decrypts them with the same key. A new key on a redeploy leaves the services healthy, but signed webhook deliveries fail.
 
 **Build from source.** `docker-compose.full-stack.yml` builds all three services, so clone `cycles-server-admin` and `cycles-server-events` next to `cycles-server` as sibling directories. It is for local development: with no `WEBHOOK_SECRET_ENCRYPTION_KEY` set, the admin and events services store webhook secrets in plaintext.
 
@@ -227,9 +223,10 @@ curl http://localhost:7878/actuator/health/liveness
 curl http://localhost:7878/actuator/health/readiness
 
 # Aggregate health — requires the admin key since 0.1.25.45
-# GHCR compose files: load the key with  set -a; . ./.env; set +a
-# Build-from-source compose files default to ADMIN_API_KEY=admin-bootstrap-key
-curl -H "X-Admin-API-Key: $ADMIN_API_KEY" http://localhost:7878/actuator/health
+# GHCR compose quick start, from cycles-server:
+#   ADMIN_API_KEY=$(sed -n 's/^ADMIN_API_KEY=//p' .env)
+# Build-from-source compose files default to admin-bootstrap-key
+curl -H "X-Admin-API-Key: ${ADMIN_API_KEY:-admin-bootstrap-key}" http://localhost:7878/actuator/health
 ```
 
 Since 0.1.25.45, the aggregate `/actuator/health`, `/actuator/prometheus`, `/actuator/info`, and the API docs/Swagger UI require the `X-Admin-API-Key` header. Only `/actuator/health/liveness` and `/actuator/health/readiness` remain public for orchestrators.
