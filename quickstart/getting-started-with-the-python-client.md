@@ -376,12 +376,15 @@ print(response.body)
 **3. Try a dry run**
 
 ```python
+from runcycles import DryRunResult
+
 @cycles(estimate=500, dry_run=True)
 def dry_run_func() -> str:
     return "never returned: dry_run skips the function"
 
 result = dry_run_func()  # a DryRunResult; the function body does not run
-print(result.decision)
+if isinstance(result, DryRunResult):
+    print(result.decision)
 # Check balances — they haven't changed
 ```
 

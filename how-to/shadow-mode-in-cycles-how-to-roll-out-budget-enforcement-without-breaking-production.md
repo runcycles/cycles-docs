@@ -68,23 +68,31 @@ Instead, send the dry-run reservation as a side call, log the response, then mak
 ```python [Python]
 import logging
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from runcycles import (
     Action, Amount, CyclesClient, CyclesConfig, ReservationCreateRequest, Subject, Unit,
 )
 
 logger = logging.getLogger("cycles.shadow")
-config = CyclesConfig.from_env()
-client = CyclesClient(config)
+_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="cycles-shadow")
 
-# The subject the enforced wrappers will fill from the config
-SUBJECT = Subject(
-    tenant=config.tenant, workspace=config.workspace, app=config.app,
-    workflow=config.workflow, agent=config.agent, toolset=config.toolset,
-)
+try:
+    config = CyclesConfig.from_env()
+    client = CyclesClient(config)
+    # The subject the enforced wrappers will fill from the config
+    SUBJECT = Subject(
+        tenant=config.tenant, workspace=config.workspace, app=config.app,
+        workflow=config.workflow, agent=config.agent, toolset=config.toolset,
+    )
+except Exception:
+    logger.exception("shadow checks disabled: Cycles client not configured")
+    client = None
 
 def shadow_check(action_name: str, estimate: int) -> None:
     """Log what enforcement would decide. Never raises."""
+    if client is None:
+        return
     try:
         res = client.create_reservation(ReservationCreateRequest(
             idempotency_key=str(uuid.uuid4()),
@@ -104,24 +112,32 @@ def shadow_check(action_name: str, estimate: int) -> None:
         logger.exception("shadow check error")
 
 def answer(prompt: str) -> str:
-    shadow_check("openai:gpt-4o", 2_000_000)
+    _pool.submit(shadow_check, "openai:gpt-4o", 2_000_000)  # off the request path
     return call_openai(prompt)  # unchanged
 ```
 ```typescript [TypeScript]
 import { CyclesClient, CyclesConfig } from "runcycles";
 
-const client = new CyclesClient(CyclesConfig.fromEnv());
+const client: CyclesClient | undefined = (() => {
+  try {
+    return new CyclesClient(CyclesConfig.fromEnv());
+  } catch (err) {
+    console.warn("shadow checks disabled: Cycles client not configured", err);
+    return undefined;
+  }
+})();
 
 // The subject the enforced wrappers will fill from the config
-const cfg = client.config;
+const cfg = client?.config;
 const SUBJECT = Object.fromEntries(
   (["tenant", "workspace", "app", "workflow", "agent", "toolset"] as const)
-    .filter((f) => cfg[f])
-    .map((f) => [f, cfg[f]]),
+    .filter((f) => cfg?.[f])
+    .map((f) => [f, cfg?.[f]]),
 );
 
 /** Log what enforcement would decide. Never throws. */
 async function shadowCheck(actionName: string, estimate: number): Promise<void> {
+  if (!client) return;
   try {
     // The client posts wire-format (snake_case) bodies verbatim
     const res = await client.createReservation({
@@ -142,7 +158,7 @@ async function shadowCheck(actionName: string, estimate: number): Promise<void> 
 }
 
 async function answer(prompt: string) {
-  await shadowCheck("openai:gpt-4o", 2_000_000);
+  void shadowCheck("openai:gpt-4o", 2_000_000); // not awaited: off the request path
   return callOpenAI(prompt); // unchanged
 }
 ```
@@ -198,7 +214,13 @@ public class ShadowCheck {
 ```
 :::
 
-Send the same subject, action and estimate the enforced call will use, or the shadow data won't predict enforcement. A scope with no budget returns `decision: DENY` with `reason_code: BUDGET_NOT_FOUND` rather than an error. Each check adds a round trip to the request; if that latency matters, run it off the request path. Log the call's actual usage next to the shadow response, because a dry run creates no reservation to commit.
+In Java, call `check` off the request thread too, for example `CompletableFuture.runAsync(() -> shadowCheck.check("openai:gpt-4o", 2_000_000L), executor)` with a bounded executor. Running checks in the background means a slow Cycles server can't delay the request; under heavy load, bound the queue or sample the checks.
+
+Send the same subject, action and estimate the enforced call will use, or the shadow data won't predict enforcement. Keep these limits in mind when reading the results:
+
+- **Dry runs consume nothing.** Each check sees the ledger as it is now, so a run whose calls each fit but together exceed the budget shows only `ALLOW`. Sum each run's or tenant's estimates (or actual usage) in your telemetry to find where cumulative enforcement would have denied.
+- **Missing budgets.** If no scope in the subject's path has a budget, the dry run returns `decision: DENY` with `reason_code: BUDGET_NOT_FOUND`. A budget that exists only in another unit can return `400 UNIT_MISMATCH` instead.
+- **Actual usage.** A dry run creates no reservation to commit, so log the call's actual usage next to the shadow response.
 
 ## What shadow mode is not
 

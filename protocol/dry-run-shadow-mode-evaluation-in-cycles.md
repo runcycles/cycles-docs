@@ -74,7 +74,7 @@ Both dry run and the decide endpoint (`POST /v1/decide`) evaluate budget without
 ### Response completeness
 
 - **decide** returns decision, caps, reason_code, retry_after_ms, and affected_scopes
-- **dry_run** returns everything a real reservation would (except reservation_id and expires_at_ms), including balance snapshots
+- **dry_run** returns the decision and `affected_scopes` (always), `caps` (only on `ALLOW_WITH_CAPS`) and, on `DENY`, usually a `reason_code`; `balances` may be included. It never includes `reservation_id`, `expires_at_ms` or `remaining_ttl_ms`
 
 ### Budget denial semantics
 
@@ -134,7 +134,7 @@ def summarize(text: str) -> str:
 ```
 ```java [Java (Spring Boot)]
 @Cycles(value = "1000", dryRun = true)
-public String summarize(String text) {
+public Object summarize(String text) {  // returns a DryRunResult
     return chatModel.call(text);
 }
 ```

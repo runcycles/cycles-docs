@@ -520,8 +520,8 @@ const dryRunFunc = withCycles(
   async () => "never returned: dryRun skips the function",
 );
 
-const result = await dryRunFunc(); // the dry-run result; the function body does not run
-console.log(result);
+const dryRunResult = await dryRunFunc(); // the dry-run result; the function body does not run
+console.log(dryRunResult);
 // Check balances — they haven't changed
 ```
 
