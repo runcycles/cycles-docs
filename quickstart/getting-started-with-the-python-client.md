@@ -379,12 +379,11 @@ print(response.body)
 from runcycles import DryRunResult
 
 @cycles(estimate=500, dry_run=True)
-def dry_run_func() -> str:
-    return "never returned: dry_run skips the function"
+def dry_run_probe() -> DryRunResult:
+    raise AssertionError("never runs: dry_run returns a DryRunResult instead")
 
-result = dry_run_func()  # a DryRunResult; the function body does not run
-if isinstance(result, DryRunResult):
-    print(result.decision)
+probe = dry_run_probe()
+print(probe.decision)
 # Check balances — they haven't changed
 ```
 

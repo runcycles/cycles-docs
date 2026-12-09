@@ -67,6 +67,7 @@ Instead, send the dry-run reservation as a side call, log the response, then mak
 ::: code-group
 ```python [Python]
 import logging
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
@@ -76,7 +77,9 @@ from runcycles import (
 
 logger = logging.getLogger("cycles.shadow")
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="cycles-shadow")
+_slots = threading.BoundedSemaphore(64)  # checks queued or running at once
 
+client: CyclesClient | None
 try:
     config = CyclesConfig.from_env()
     client = CyclesClient(config)
@@ -111,8 +114,19 @@ def shadow_check(action_name: str, estimate: int) -> None:
     except Exception:
         logger.exception("shadow check error")
 
+def submit_shadow_check(action_name: str, estimate: int) -> None:
+    """Queue a check in the background; skip it when too many are pending."""
+    if client is None or not _slots.acquire(blocking=False):
+        return
+    try:
+        future = _pool.submit(shadow_check, action_name, estimate)
+    except RuntimeError:  # pool shut down
+        _slots.release()
+        return
+    future.add_done_callback(lambda _: _slots.release())
+
 def answer(prompt: str) -> str:
-    _pool.submit(shadow_check, "openai:gpt-4o", 2_000_000)  # off the request path
+    submit_shadow_check("openai:gpt-4o", 2_000_000)  # off the request path
     return call_openai(prompt)  # unchanged
 ```
 ```typescript [TypeScript]
@@ -157,8 +171,20 @@ async function shadowCheck(actionName: string, estimate: number): Promise<void> 
   }
 }
 
+const MAX_IN_FLIGHT = 64;
+let inFlight = 0;
+
+/** Start a check without awaiting it; skip it when too many are pending. */
+function startShadowCheck(actionName: string, estimate: number): void {
+  if (!client || inFlight >= MAX_IN_FLIGHT) return;
+  inFlight++;
+  void shadowCheck(actionName, estimate).finally(() => {
+    inFlight--;
+  });
+}
+
 async function answer(prompt: string) {
-  void shadowCheck("openai:gpt-4o", 2_000_000); // not awaited: off the request path
+  startShadowCheck("openai:gpt-4o", 2_000_000); // off the request path
   return callOpenAI(prompt); // unchanged
 }
 ```
@@ -166,25 +192,39 @@ async function answer(prompt: string) {
 import io.runcycles.client.java.spring.client.CyclesClient;
 import io.runcycles.client.java.spring.config.CyclesProperties;
 import io.runcycles.client.java.spring.model.*;
+import jakarta.annotation.PreDestroy;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ShadowCheck {
     private static final Logger log = LoggerFactory.getLogger(ShadowCheck.class);
-    private final CyclesClient cyclesClient;
+    private final CyclesClient cyclesClient;   // null when Cycles is not configured
     private final CyclesProperties props;
+    // Two workers, at most 256 queued checks; a full queue drops the check
+    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(
+        2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(256),
+        new ThreadPoolExecutor.DiscardPolicy());
 
-    public ShadowCheck(CyclesClient cyclesClient, CyclesProperties props) {
-        this.cyclesClient = cyclesClient;
-        this.props = props;
+    public ShadowCheck(ObjectProvider<CyclesClient> client, ObjectProvider<CyclesProperties> props) {
+        this.cyclesClient = client.getIfAvailable();
+        this.props = props.getIfAvailable();
     }
 
-    /** Log what enforcement would decide. Never throws. */
-    public void check(String actionName, long estimate) {
+    /** Queue a check off the request thread. Never blocks or throws. */
+    public void submit(String actionName, long estimate) {
+        if (cyclesClient == null || props == null) return;
+        executor.execute(() -> check(actionName, estimate));
+    }
+
+    private void check(String actionName, long estimate) {
         try {
             CyclesResponse<Map<String, Object>> res = cyclesClient.createReservation(
                 ReservationCreateRequest.builder()
@@ -210,15 +250,20 @@ public class ShadowCheck {
             log.warn("shadow check error", e);
         }
     }
+
+    @PreDestroy
+    void shutdown() {
+        executor.shutdown();
+    }
 }
 ```
 :::
 
-In Java, call `check` off the request thread too, for example `CompletableFuture.runAsync(() -> shadowCheck.check("openai:gpt-4o", 2_000_000L), executor)` with a bounded executor. Running checks in the background means a slow Cycles server can't delay the request; under heavy load, bound the queue or sample the checks.
+Each sample runs the check in the background with a fixed limit on pending checks and skips the check when the limit is reached, so a slow Cycles server can't delay requests or pile up work. In Java, call `shadowCheck.submit("openai:gpt-4o", 2_000_000L)` before the unchanged call. With the starter on the classpath, `cycles.base-url` and `cycles.api-key` are required at startup; to run without Cycles, add `io.runcycles.client.java.spring.autoconfigure.CyclesAutoConfiguration` to `spring.autoconfigure.exclude`, and `ShadowCheck` then skips every check.
 
 Send the same subject, action and estimate the enforced call will use, or the shadow data won't predict enforcement. Keep these limits in mind when reading the results:
 
-- **Dry runs consume nothing.** Each check sees the ledger as it is now, so a run whose calls each fit but together exceed the budget shows only `ALLOW`. Sum each run's or tenant's estimates (or actual usage) in your telemetry to find where cumulative enforcement would have denied.
+- **Dry runs consume nothing.** Each check sees the ledger as it is now, so a run whose calls each fit but together exceed the budget shows only `ALLOW`. Per-run or per-tenant totals of estimates and actual usage are a useful screen. To tell which call enforcement would have denied, replay each scope's reservations (at the estimate), commits and releases in order from your telemetry.
 - **Missing budgets.** If no scope in the subject's path has a budget, the dry run returns `decision: DENY` with `reason_code: BUDGET_NOT_FOUND`. A budget that exists only in another unit can return `400 UNIT_MISMATCH` instead.
 - **Actual usage.** A dry run creates no reservation to commit, so log the call's actual usage next to the shadow response.
 
