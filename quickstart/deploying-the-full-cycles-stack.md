@@ -187,6 +187,7 @@ For a web UI on top of this stack — operator workflows for tenants, budgets, w
 - **Docker** and **Docker Compose** (for the quick path — no Java needed), or
 - **Java 21+** and **Maven 3.9+** (for running from source without Docker)
 - **Redis 7+** (if not using Docker)
+- **OpenSSL** (the `openssl` command, to generate the webhook key when running from source)
 
 Verify Docker is ready:
 

@@ -23,6 +23,7 @@ The full Cycles stack includes three services: the **Cycles Server** (runtime en
 - **Docker** and **Docker Compose** (for the quick path — no Java needed), or
 - **Java 21+** and **Maven 3.9+** (for building from source)
 - **Redis 7+** (required for Lua script compatibility)
+- **OpenSSL** (the `openssl` command, to generate secrets for the GHCR compose files)
 
 ## Quick start with Docker Compose
 
@@ -130,7 +131,7 @@ ADMIN_API_KEY=admin-bootstrap-key \
   java -jar cycles-protocol-service-api/target/cycles-protocol-service-api-*.jar
 ```
 
-The server starts on port 7878 by default.
+The server starts on port 7878 by default. Its admin key is `admin-bootstrap-key`, so for the aggregate health check below, set `KEY=admin-bootstrap-key` instead of reading `.env`.
 
 ## Configuration
 
