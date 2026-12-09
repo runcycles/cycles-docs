@@ -72,7 +72,7 @@ Every dry-run request returns a decision without blocking or executing the propo
 
 **What to measure during shadow mode:**
 
-1. **Denial rate** — what percentage of reservations would have been denied?
+1. **Denial rate** — what percentage of reservations would have been denied? A dry run consumes nothing, so a series of calls that together exceed the budget each still returns `ALLOW`; this rate undercounts denials caused by cumulative spend (see [dry-run limits](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production)).
 2. **Denial location** — which scopes fire most often? (tenant, workspace, app, workflow, agent, or toolset?) If you need a ledger per run, map the run ID to `subjects.workflow`; a run ID in `dimensions` is attribution only.
 3. **Estimate accuracy** — how far are estimates from actual usage captured separately by the application? Dry-run produces no commit.
 4. **Workflow distribution** — are denials concentrated in specific agent workflows?

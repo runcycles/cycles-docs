@@ -118,7 +118,7 @@ async function existingChatFunction(prompt: string) {
 ```
 :::
 
-This approach lets you observe decisions in production logs while your existing code continues to run unmodified. Use the data to tune budgets before moving to enforcement.
+This approach lets you observe decisions in production logs while your existing code continues to run unmodified. Use the data to tune budgets before moving to enforcement, with one limit in mind: `decide()` charges nothing, so the balance never moves and each check only tells you whether that single call fits what is left. A sequence of calls that together exceed the budget all log `ALLOW`. To see cumulative denials, also record each call's actual usage with `create_event()` (`createEvent()` in TypeScript), as the [rate-limiter migration guide](/how-to/migrating-from-custom-rate-limiter-to-cycles#phase-3-dual-write-in-shadow-mode-weeks-1-2) does, or total estimates and usage per scope from your logs. If you add that event call, remove it from each call path as soon as you wrap that path in Stage 2; a wrapped call commits its own usage, so leaving the event in place charges the call twice. Give the wrapper an `actual` that computes the same cost the event recorded; without one it commits the estimate, and the live budget drains faster than shadow mode predicted.
 
 See [Shadow Mode Rollout](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production) for the full guide on dry-run evaluation at the protocol level.
 

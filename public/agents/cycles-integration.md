@@ -121,6 +121,9 @@ const generateSummary = withCycles(
 ### Pattern (Java / Spring)
 
 ```java
+// Put this on a public method of a Spring bean and call it from ANOTHER bean.
+// @Cycles is applied by an AOP proxy; a call from inside the same class
+// bypasses the proxy and runs with no reservation.
 @Cycles(value = "2000000",
         // Adapt #result.usage.totalTokens to your client's response shape.
         actual = "#result.usage.totalTokens * 8",

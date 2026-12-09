@@ -218,8 +218,11 @@ export async function summarizeOrFallback(document: string) {
 import io.runcycles.client.java.spring.annotation.Cycles;
 import io.runcycles.client.java.spring.model.CyclesProtocolException;
 
+// @Cycles is applied by a Spring AOP proxy, so the guarded method must be
+// called from another bean. A call from inside the same class bypasses the
+// proxy and runs with no reservation.
 @Service
-public class SummaryService {
+public class SummaryGenerator {
 
     @Cycles(value = "2000000",
             // Adapt to your client's response shape — the SpEL expression
@@ -230,10 +233,20 @@ public class SummaryService {
     public ChatResponse generateSummary(String document) {
         return openAiClient.chat(document);
     }
+}
+
+@Service
+public class SummaryService {
+
+    private final SummaryGenerator generator;
+
+    public SummaryService(SummaryGenerator generator) {
+        this.generator = generator;
+    }
 
     public String summarizeOrFallback(String document) {
         try {
-            return generateSummary(document).text();
+            return generator.generateSummary(document).text();
         } catch (CyclesProtocolException e) {
             if (e.isBudgetExceeded()) {
                 return "Summary unavailable — budget limit reached.";

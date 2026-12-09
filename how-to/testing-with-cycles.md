@@ -199,7 +199,7 @@ No mocking of Cycles is needed for pure unit tests.
 
 ### Mocking CyclesClient
 
-When testing code that uses `CyclesClient` programmatically, mock the client:
+When testing code that uses `CyclesClient` programmatically, mock the client. Stub the overload your code calls: the examples below assume `DocumentProcessor` passes typed requests (`ReservationCreateRequest`, `CommitRequest`), which a bare `any()` matches. If your code passes `Map` bodies, use `anyMap()` as in the [integration example](#integration-testing-with-the-cycles-annotation).
 
 ```java
 @ExtendWith(MockitoExtension.class)
@@ -267,13 +267,15 @@ class DocumentProcessorTest {
 
 ### Integration testing with the @Cycles annotation
 
-To test the full `@Cycles` lifecycle in a Spring context, mock the `CyclesClient` bean:
+To test the full `@Cycles` lifecycle in a Spring context, replace the `CyclesClient` bean with a Mockito mock (`@MockitoBean`, Spring Framework 6.2+; it replaces the deprecated `@MockBean`).
+
+The `@Cycles` aspect calls the untyped `Map` overloads — `createReservation(Object)`, `commitReservation(String, Object)` and so on — with a `Map` body. A bare `any()` matcher resolves to the more specific typed overload (`createReservation(ReservationCreateRequest)`), so a stub written that way never matches: the mock returns `null` and the call fails with a `NullPointerException`. Match the body with `anyMap()`:
 
 ```java
 @SpringBootTest
 class CyclesIntegrationTest {
 
-    @MockBean
+    @MockitoBean
     private CyclesClient cyclesClient;
 
     @Autowired
@@ -285,25 +287,29 @@ class CyclesIntegrationTest {
             "reservation_id", "res-test-001",
             "decision", "ALLOW",
             "expires_at_ms", System.currentTimeMillis() + 60000,
+            // Lets the heartbeat schedule its first extend from the remaining
+            // TTL, well after this test ends, instead of immediately.
+            "remaining_ttl_ms", 60000,
             "affected_scopes", List.of("tenant:test"),
             "scope_path", "tenant:test",
             "reserved", Map.of("amount", 5000, "unit", "USD_MICROCENTS")
         );
-        when(cyclesClient.createReservation(any()))
+        when(cyclesClient.createReservation(anyMap()))
             .thenReturn(CyclesResponse.success(200, reserveBody));
 
         Map<String, Object> commitBody = Map.of(
             "status", "COMMITTED",
             "charged", Map.of("amount", 3200, "unit", "USD_MICROCENTS")
         );
-        when(cyclesClient.commitReservation(any(), any()))
+        when(cyclesClient.commitReservation(anyString(), anyMap()))
             .thenReturn(CyclesResponse.success(200, commitBody));
 
         String result = llmService.summarize("test input");
 
         assertNotNull(result);
-        verify(cyclesClient).createReservation(any());
-        verify(cyclesClient).commitReservation(eq("res-test-001"), any());
+        verify(cyclesClient).createReservation(anyMap());
+        verify(cyclesClient).commitReservation(eq("res-test-001"), anyMap());
+        verify(cyclesClient, never()).releaseReservation(anyString(), anyMap());
     }
 
     @Test
@@ -314,7 +320,7 @@ class CyclesIntegrationTest {
             "error", "BUDGET_EXCEEDED",
             "message", "Insufficient budget"
         );
-        when(cyclesClient.createReservation(any()))
+        when(cyclesClient.createReservation(anyMap()))
             .thenReturn(CyclesResponse.httpError(409, "Insufficient budget", denyBody));
 
         assertThrows(CyclesProtocolException.class,
@@ -724,7 +730,7 @@ describe("reserveForStream", () => {
 ## Tips
 
 - **Unit tests**: test business logic without the decorator/annotation/HOF — it has no effect when bypassed
-- **Mock CyclesClient**: use Python `MagicMock`, Java `@MockBean`, or TypeScript `vi.fn()` to avoid needing a real server
+- **Mock CyclesClient**: use Python `MagicMock`, Java `@Mock` or `@MockitoBean`, or TypeScript `vi.fn()` to avoid needing a real server
 - **Test both ALLOW and DENY paths**: ensure your code handles budget denial gracefully
 - **Test error paths**: verify release is called when functions/methods throw
 - **Use HTTP mocking for integration tests**: `pytest-httpx` for Python, Testcontainers for Java, `vi.stubGlobal("fetch")` for TypeScript
