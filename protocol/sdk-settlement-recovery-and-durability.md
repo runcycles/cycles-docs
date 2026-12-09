@@ -39,9 +39,9 @@ The SDK never releases a reservation merely because settlement is ambiguous or c
 
 If commit returns HTTP `410` or `RESERVATION_EXPIRED`, the reservation hold has already been reclaimed. Retrying that reservation cannot record the spend.
 
-The lifecycle helper therefore switches the durable record to event mode before calling `POST /v1/events`. The event preserves the original subject, action, actual amount, metrics, metadata, and idempotency key, and adds recovery metadata such as `recovered_reservation_id`.
+The lifecycle helper therefore switches the durable record to event mode before calling `POST /v1/events`. The event preserves the original subject, action, actual amount, metrics, metadata, and idempotency key, and adds recovery metadata such as `recovered_reservation_id`. It sends `overage_policy: ALLOW_IF_AVAILABLE` (Python 0.5.4+, TypeScript 0.4.4+, Rust 0.3.4+, Spring Boot starter 0.3.4+, Spring AI starter 0.4.1+), so an inherited `REJECT` does not refuse spend that already happened. An event journaled by an earlier release is replayed exactly as stored, without the policy, because if the server already applied the original event and still holds its key, a changed body would be rejected as an idempotency mismatch.
 
-Commit and direct-event idempotency are scoped to their respective endpoints. Reusing the stored key makes repeated recovery safe, including concurrent replay by multiple processes.
+Commit and direct-event idempotency are scoped to their respective endpoints. Reusing the stored key makes repeated recovery safe, including concurrent replay by multiple processes, while the server still holds the key: the runtime keeps an event's idempotency mapping for seven days. If an event was applied but its response was lost, and the record is replayed after that window, the server treats the replay as a new event and can record the spend twice. Investigate records that stay pending for days instead of leaving them to replay indefinitely.
 
 ## Journal behavior
 

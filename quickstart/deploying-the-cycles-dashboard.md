@@ -147,7 +147,7 @@ services:
 
   # Governance plane — tenants, budgets, policies, webhooks, events, audit.
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.59
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.60
     restart: unless-stopped
     environment:
       REDIS_HOST: redis

@@ -5,7 +5,7 @@ description: "Configure Cycles Spring AI chat and tool gates, token estimates, f
 
 # Spring AI Starter Configuration Reference
 
-This page is the complete configuration reference for `io.runcycles:cycles-spring-ai-starter` 0.4.1. The authoritative implementation is [`CyclesSpringAiProperties`](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/cycles-spring-ai-starter/src/main/java/io/runcycles/client/java/springai/autoconfigure/CyclesSpringAiProperties.java).
+This page is the complete configuration reference for `io.runcycles:cycles-spring-ai-starter` 0.4.2. The authoritative implementation is [`CyclesSpringAiProperties`](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/cycles-spring-ai-starter/src/main/java/io/runcycles/client/java/springai/autoconfigure/CyclesSpringAiProperties.java).
 
 The integration uses two property namespaces:
 
@@ -36,8 +36,7 @@ It does not automatically gate:
 
 - a manually constructed `ChatClient.Builder` that did not receive Spring Boot's customizers;
 - raw provider SDK calls;
-- tool callbacks, unless you explicitly wrap them with `CyclesToolGate`;
-- a `ChatClient` whose call path is already wrapped by the `@Cycles` Spring Boot starter.
+- tool callbacks, unless you explicitly wrap them with `CyclesToolGate`.
 
 Wrapping the same call with both the Spring AI advisor and `@Cycles` creates two reservations. Choose one gate for each call path.
 
@@ -146,12 +145,12 @@ cycles:
 | Commit transport failure, `429`, `5xx`, `401`/`403`, or a retryable error code (`INTERNAL_ERROR`, `LIMIT_EXCEEDED`, or an unknown code) | Queues the commit for durable retry and returns the model result | Same |
 | Commit finds the reservation expired (`410` / `RESERVATION_EXPIRED`) | Queues a `POST /v1/events` (`overage_policy=ALLOW_IF_AVAILABLE`) to record the spend and returns the model result; the event can still be rejected, for example `409 BUDGET_FROZEN` | Same |
 | Commit finds the reservation already finalized, or an idempotency mismatch | Logs and returns the model result | Same |
-| Commit gets a status that is not `2xx`, `4xx`, `5xx` or a transport error, such as a `3xx` from a proxy | Logs a warning and returns the model result without retrying or releasing, so whether the commit applied is unknown. Check the reservation with `GET /v1/reservations/{id}` before recording the spend another way | Same |
+| Commit gets any other status that is not `2xx`, `4xx`, `5xx` or a transport error, such as a bodyless `3xx` from a proxy or a `302` with `INVALID_REQUEST` (a `3xx` with an unreadable body gets code `UNKNOWN` and is retried; one with `RESERVATION_EXPIRED` takes the event row) | Logs a warning and returns the model result without retrying or releasing, so whether the commit applied is unknown. Check the reservation with `GET /v1/reservations/{id}` before recording the spend another way | Same |
 | Commit rejected with any other `4xx` | Releases the reservation, then throws `IllegalStateException` after model execution | Releases the reservation, logs and returns the model result |
 | Model call failure | Releases the reservation best-effort, then propagates the model error | Same |
 | Stream error or cancellation | Releases the reservation best-effort | Same |
 
-Before 0.4.1, a live `409` denial took the non-2xx row: with `fail-open=true` the call ran with no reservation, and with `fail-open=false` it threw `IllegalStateException`. In 0.4.1, a `409` whose body cannot be decoded as JSON (truncated, or replaced by a proxy) is still reported as a transport error by `cycles-client-java-spring` 0.3.3, so under `fail-open=true` that call proceeds.
+Before 0.4.1, a live `409` denial took the non-2xx row: with `fail-open=true` the call ran with no reservation, and with `fail-open=false` it threw `IllegalStateException`. From 0.4.2, which depends on `cycles-client-java-spring` 0.3.4, an error response whose body cannot be decoded as JSON (truncated, or replaced by a proxy) keeps its HTTP status and gets error code `UNKNOWN` (`RESERVATION_EXPIRED` for a `410`). A reserve `409` like that is a budget denial with reason code `UNKNOWN`. On commit, `UNKNOWN` is a retryable code, so an unreadable `4xx` other than `410`, including `401` and `403`, is retried durably rather than released, and an unreadable `410` is recorded through the event fallback. Starter 0.4.1 depends on client 0.3.3, which reports such a response as a transport error, so under `fail-open=true` an unreadable reserve `409` lets the call proceed; with 0.4.1, declare `cycles-client-java-spring` 0.3.4 in your build to get the 0.4.2 behaviour.
 
 Release failures are logged and left for reservation TTL recovery. `fail-open` is an availability tradeoff, not an observe-only mode: when it allows a call after a Cycles failure, that call is not protected by a live reservation.
 

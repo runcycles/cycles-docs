@@ -18,7 +18,7 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 | Protocol spec (runtime) | v0.1.25 (document revision v0.1.25.19) | 2026-12-08 |
 | Governance spec (admin) | v0.1.25.48 | 2026-12-08 |
 | `cycles-server` (runtime) | v0.1.25.64 | 2026-12-09 |
-| `cycles-server-admin` | v0.1.25.59 | 2026-12-09 |
+| `cycles-server-admin` | v0.1.25.60 | 2026-12-09 |
 | `cycles-server-events` | v0.1.25.34 | 2026-12-09 |
 | `cycles-dashboard` | v0.1.25.90 | 2026-12-09 |
 
@@ -26,19 +26,19 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 
 | SDK / plugin | Version | Release date | Runtime | Release notes |
 |---|---|---|---|---|
-| `cycles-client-typescript` | 0.4.3 | 2026-08-06 | Node 20+ (native fetch) — post-action failures never release known spend; invalid actuals settle the marked estimate | [CHANGELOG](https://github.com/runcycles/cycles-client-typescript/blob/main/CHANGELOG.md) |
-| `cycles-client-rust` | 0.3.3 | 2026-12-09 | Rust 1.88+ MSRV — `with_cycles` falls back to the client's subject fields (`.tenant(...)`, `CYCLES_TENANT`) for any field the call leaves unset | [CHANGELOG](https://github.com/runcycles/cycles-client-rust/blob/main/CHANGELOG.md) |
-| `cycles-client-python` | 0.5.3 | 2026-08-06 | Python 3.10+ (httpx, Pydantic v2) — managed-stream keys, strict optional settlement surfacing, and no release from decorator post-action failures | [CHANGELOG](https://github.com/runcycles/cycles-client-python/blob/main/CHANGELOG.md) |
-| `cycles-spring-boot-starter` | 0.3.3 | 2026-08-06 | Spring Boot 3.5+, Java 21 — post-action costing and commit rejection never release known spend | [CHANGELOG](https://github.com/runcycles/cycles-spring-boot-starter/blob/main/CHANGELOG.md) |
+| `cycles-client-typescript` | 0.4.4 | 2026-12-09 | Node 20+ (native fetch) — the expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE`, so an inherited `REJECT` cannot drop recovered spend | [CHANGELOG](https://github.com/runcycles/cycles-client-typescript/blob/main/CHANGELOG.md) |
+| `cycles-client-rust` | 0.3.5 | 2026-12-09 | Rust 1.88+ MSRV — journal replay logs an `ERROR` for each settlement it discards after a terminal rejection; from 0.3.4 the expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE`; from 0.3.3, `with_cycles` falls back to the client's subject fields (`.tenant(...)`, `CYCLES_TENANT`) for any field the call leaves unset | [CHANGELOG](https://github.com/runcycles/cycles-client-rust/blob/main/CHANGELOG.md) |
+| `cycles-client-python` | 0.5.4 | 2026-12-09 | Python 3.10+ (httpx, Pydantic v2) — the expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE`, so an inherited `REJECT` cannot drop recovered spend | [CHANGELOG](https://github.com/runcycles/cycles-client-python/blob/main/CHANGELOG.md) |
+| `cycles-spring-boot-starter` | 0.3.4 | 2026-12-09 | Spring Boot 3.5+, Java 21 — the expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE`; an error response whose body cannot be read keeps its HTTP status instead of becoming a transport error | [CHANGELOG](https://github.com/runcycles/cycles-spring-boot-starter/blob/main/CHANGELOG.md) |
 | `cycles-mcp-server` | 0.6.1 | 2026-07-27 | Node 20+, MCP protocol, Claude Desktop `.mcpb` | [CHANGELOG](https://github.com/runcycles/cycles-mcp-server/blob/main/CHANGELOG.md) |
 | `cycles-openai-agents` | 0.3.0 | 2026-07-27 | OpenAI Agents SDK (Python) | [CHANGELOG](https://github.com/runcycles/cycles-openai-agents/blob/main/CHANGELOG.md) |
 | `cycles-openclaw-budget-guard` | 0.9.0 | 2026-07-27 | OpenClaw plugin (Node) | [CHANGELOG](https://github.com/runcycles/cycles-openclaw-budget-guard/blob/main/CHANGELOG.md) |
 | `cycles-claude-plugin` | 0.2.1 | 2026-09-01 | Cycles Budget Guard for Claude Code (Node 22+; companion MCP server 0.6.1) | [CHANGELOG](https://github.com/runcycles/cycles-claude-plugin/blob/main/CHANGELOG.md) |
 | `langchain-runcycles` | 0.4.0 | 2026-08-06 | LangChain `create_agent` middleware (Python) — model/tool reserve modes now use SDK heartbeat and durable journal/event recovery; cache-aware normalized cost extractors; `CyclesFanOutGate` loop control | [CHANGELOG](https://github.com/runcycles/langchain-runcycles/blob/main/CHANGELOG.md) |
-| `cycles-spring-ai-starter` | 0.4.1 | 2026-12-09 | Spring Boot 3.5+, Spring AI 1.0+/1.1+, Java 21 — 0.4.1 enforces live 409 budget denials: a denied chat call, stream or tool call throws `CyclesBudgetDeniedException` whatever `fail-open` says (0.4.0 and earlier ran it unbudgeted with `fail-open=true`). Three extension points added in 0.3.0: **pluggable `SubjectResolver`** for per-call attribution (multi-tenant agents can route the Cycles subject from an authenticated principal, header, or thread-local); **pluggable `PromptTokenEstimator`** with a real BPE impl (`JtokkitPromptTokenEstimator` via `com.knuddels:jtokkit`, opt in with `cycles.spring-ai.token-estimator-encoding=cl100k_base` / `o200k_base`); **`cycles.reservation_id` on chat-client traces** as a high-cardinality `KeyValue` for trace ↔ reservation correlation. End-to-end integration test added. 98.3% instruction / 95.7% branch test coverage at 0.3.0; 0.3.1 is a documentation-only patch (fixed a 10x cost-per-token example) verified at 100% / 100%. 0.4.1 changes denial handling: fail-closed applications that caught `IllegalStateException` for live denials must catch `CyclesBudgetDeniedException`. Companion to `cycles-spring-boot-starter`. | [CHANGELOG](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/CHANGELOG.md) |
+| `cycles-spring-ai-starter` | 0.4.2 | 2026-12-09 | Spring Boot 3.5+, Spring AI 1.0+/1.1+, Java 21 — 0.4.2 moves to `cycles-client-java-spring` 0.3.4, so a reserve 409 whose body cannot be read is a denial too. 0.4.1 enforces live 409 budget denials: a denied chat call, stream or tool call throws `CyclesBudgetDeniedException` whatever `fail-open` says (0.4.0 and earlier ran it unbudgeted with `fail-open=true`). Three extension points added in 0.3.0: **pluggable `SubjectResolver`** for per-call attribution (multi-tenant agents can route the Cycles subject from an authenticated principal, header, or thread-local); **pluggable `PromptTokenEstimator`** with a real BPE impl (`JtokkitPromptTokenEstimator` via `com.knuddels:jtokkit`, opt in with `cycles.spring-ai.token-estimator-encoding=cl100k_base` / `o200k_base`); **`cycles.reservation_id` on chat-client traces** as a high-cardinality `KeyValue` for trace ↔ reservation correlation. End-to-end integration test added. 98.3% instruction / 95.7% branch test coverage at 0.3.0; 0.3.1 is a documentation-only patch (fixed a 10x cost-per-token example) verified at 100% / 100%. 0.4.1 changes denial handling: fail-closed applications that caught `IllegalStateException` for live denials must catch `CyclesBudgetDeniedException`. Companion to `cycles-spring-boot-starter`. | [CHANGELOG](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/CHANGELOG.md) |
 | `cycles-ap2-python` | 0.3.1 | 2026-07-27 | AP2 payment-mandate guard (Python 3.10+) | [CHANGELOG](https://github.com/runcycles/cycles-ap2-python/blob/main/CHANGELOG.md) |
 
-The four current language SDKs are validated against runtime spec revision 0.1.25.16 and the separately versioned SDK recovery profile 0.3. Older clients remain wire-compatible with additive 0.1.x server changes, but only the current releases above provide the shared durable known-actual recovery guarantee.
+The four current language SDKs are validated against runtime spec revision 0.1.25.16 and the separately versioned SDK recovery profile 0.3. Older clients remain wire-compatible with additive 0.1.x server changes, but only Python 0.5.2+, TypeScript 0.4.2+, Rust 0.3.2+ and Spring Boot starter 0.3.2+ provide the shared durable known-actual recovery guarantee, and only Python 0.5.4+, TypeScript 0.4.4+, Rust 0.3.4+, Spring Boot starter 0.3.4+ and Spring AI starter 0.4.1+ send an explicit `overage_policy` on the expired-commit fallback event.
 
 ### Protocol spec suite (v0.1.26)
 
@@ -104,6 +104,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Admin server (`cycles-server-admin`)
 
+- **v0.1.25.60** (2026-12-09) — API key `scope_filter` checks on budget create, list, lookup and fund, and on balance queries, compare entries with the lowercase scope path, as the runtime does. An entry with uppercase letters now matches no budget scope. `scope_prefix` on budget and balance lists and on the budget bulk-action filter is lowercased, and matches the scope itself and its descendants only: `tenant:acme/workspace:eng` no longer matches `tenant:acme/workspace:engineering`, and a partial segment matches nothing. For substring lookups use `search` on `GET /v1/admin/budgets` or the bulk-action filter; `GET /v1/balances` has no `search`. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.60)
 - **v0.1.25.59** (2026-12-09) — No longer logs a Jedis RESP3 auto-negotiation warning on every Redis connection; the wire protocol stays RESP2. The full-stack production Compose file pins runtime 0.1.25.64 and events 0.1.25.34. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.59)
 - **v0.1.25.58** (2026-12-02) — `allowed_url_patterns` compares bracketed IPv6 literals in canonical form, matching `cycles-server-events`: a pattern for `[2001:0db8::1]` now accepts `[2001:db8::1]` instead of rejecting it at save time. An IPv4-mapped literal compares as its IPv4 address, and a literal the events worker would reject, such as one with a zone ID or a zero-padded IPv4 octet, matches nothing. Contract tests pin governance spec 0.1.25.45 and pass its shared matching vectors. Ships with `cycles-server-events` 0.1.25.33. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.58)
 - **v0.1.25.57** (2026-11-30) — **Security fix:** a wildcard in `allowed_url_patterns` could match across the host boundary, so `https://*.example.com/*` accepted `https://attacker.net/a.example.com/x`. Subscription create, and updates that supply `url`, now match the scheme, host, port, path, query, and fragment separately; wildcard patterns such as `https://*.example.com/*` still accept nested paths and queries, and Unicode hostnames match their punycode form. Ships with `cycles-server-events` 0.1.25.31, which applies the same host-boundary fix at delivery (events matches IPv6 literals under a host `*` from 0.1.25.32). [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.57)
@@ -368,15 +369,15 @@ The default `commit_overage_policy` changed from **`REJECT`** to **`ALLOW_IF_AVA
 
 | SDK / Component | Version | Compatible server |
 |---|---|---|
-| `runcycles` (Python) | 0.5.2 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
-| `runcycles` (TypeScript) | 0.4.2 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
-| `runcycles` (Rust) | 0.3.3 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
-| `cycles-client-java-spring` | 0.3.2 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
+| `runcycles` (Python) | 0.5.4 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
+| `runcycles` (TypeScript) | 0.4.4 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
+| `runcycles` (Rust) | 0.3.5 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
+| `cycles-client-java-spring` | 0.3.4 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
 | `@runcycles/mcp-server` | 0.6.1 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | `@runcycles/openclaw-budget-guard` | 0.9.0 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | Cycles Budget Guard for Claude Code | 0.2.1 | v0.1.23+, v0.1.24+, v0.1.25+; companion MCP server 0.6.1 |
 | Cycles Server (runtime) | v0.1.25.64 | Protocol v0.1.25 (runtime revision v0.1.25.19) plus CyclesEvidence v0.2.2 signer-authority layer |
-| Cycles Admin Server | v0.1.25.59 | Governance spec v0.1.25.48 |
+| Cycles Admin Server | v0.1.25.60 | Governance spec v0.1.25.48 |
 | Cycles Events Service | v0.1.25.34 | Shared Redis dispatch queue from producers, per-tenant send queues, and CyclesEvidence signing queue |
 | Cycles Dashboard | v0.1.25.90 | Bundles admin v0.1.25.59, runtime v0.1.25.64 and events v0.1.25.34 |
 
@@ -389,6 +390,9 @@ The four language-client versions in the compatibility table are backward-compat
 | API key `scope_filter` enforced on runtime endpoints | `cycles-server` v0.1.25.64 (runtime spec revision v0.1.25.17) |
 | Budget-level `commit_overage_policy` applied when a request omits `overage_policy` | `cycles-server` v0.1.25.64 (runtime spec revision v0.1.25.19) |
 | `with_cycles` subject fallback to client defaults (Rust) | `runcycles` (Rust) 0.3.3 |
+| Expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE` | Python 0.5.4, TypeScript 0.4.4, Rust 0.3.4, Spring Boot starter 0.3.4, or Spring AI starter 0.4.1 |
+| Reserve `409` with an unreadable body counts as a budget denial in Spring AI | `cycles-spring-ai-starter` 0.4.2 (or 0.4.1 with `cycles-client-java-spring` 0.3.4 declared) |
+| Admin `scope_filter` compared with the lowercase scope path; `scope_prefix` matches the scope and its descendants only | `cycles-server-admin` v0.1.25.60 |
 | Live 409 denials throw `CyclesBudgetDeniedException` in Spring AI | `cycles-spring-ai-starter` 0.4.1 |
 | Server-authoritative `remaining_ttl_ms` heartbeat scheduling | `cycles-server` v0.1.25.59 (runtime spec revision v0.1.25.16); Python 0.5.2, TypeScript 0.4.2, Rust 0.3.2, or Spring Boot starter 0.3.2 |
 | Durable known-actual settlement recovery profile 0.3 | Python 0.5.2, TypeScript 0.4.2, Rust 0.3.2, or Spring Boot starter 0.3.2 |

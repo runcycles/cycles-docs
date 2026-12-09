@@ -17,8 +17,8 @@ Cycles ships two complementary Java starters. Pick based on your call surface:
 |---|---|---|
 | Maven artifact | `io.runcycles:cycles-spring-ai-starter` | `io.runcycles:cycles-client-java-spring` |
 | Mechanism | Spring AI `CallAdvisor` + `StreamAdvisor` + `ChatClientCustomizer` (auto-wired); `CyclesToolGate` for per-tool gating | Spring AOP via `@Cycles` annotation |
-| Where it intercepts | Every `chatClient.prompt(...).call()` and `.stream()` invocation; per-tool when wrapped via `cyclesToolGate.wrap(...)` | Any Java method you annotate |
-| Call-site changes | **No** — transparent wiring for chat (tool wrapping is opt-in) | Yes — add `@Cycles` annotation |
+| Where it intercepts | Every `chatClient.prompt(...).call()` and `.stream()` invocation on a `ChatClient` built from Spring Boot's auto-configured `ChatClient.Builder`; per-tool when wrapped via `cyclesToolGate.wrap(...)` | Any Java method you annotate |
+| Call-site changes | **No** for clients built from the auto-configured builder (a manually constructed builder is not gated; tool wrapping is opt-in) | Yes — add `@Cycles` annotation |
 | Estimate computation | Pluggable `PromptTokenEstimator`: chars/4 heuristic by default, real BPE via jtokkit (opt-in) or custom bean | SpEL expression: `@Cycles("#tokens * 250")` |
 | Subject routing | Pluggable `SubjectResolver`: property defaults, or per-call (e.g. tenant from `SecurityContextHolder`) via custom bean | SpEL: can pull tenant from method args |
 | Knows about LLMs? | Yes — Spring AI ChatClient specific | No — generic for any cost-incurring code |
@@ -35,7 +35,7 @@ Wrapping a Spring AI chat call inside an `@Cycles`-annotated method produces **t
 
 ## Path 1: Auto-wired advisor (`cycles-spring-ai-starter`)
 
-The simplest path for Spring AI apps — add the dependency, configure a few `cycles.*` properties, and every `ChatClient.call()` and `.stream()` invocation is auto-gated.
+The simplest path for Spring AI apps — add the dependency, configure a few `cycles.*` properties, and every `.call()` and `.stream()` invocation on a `ChatClient` built from the auto-configured `ChatClient.Builder` is auto-gated.
 
 ### 1. Add the dependency
 
@@ -44,11 +44,11 @@ The simplest path for Spring AI apps — add the dependency, configure a few `cy
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-spring-ai-starter</artifactId>
-    <version>0.4.1</version>
+    <version>0.4.2</version>
 </dependency>
 ```
 ```groovy [Gradle]
-implementation 'io.runcycles:cycles-spring-ai-starter:0.4.1'
+implementation 'io.runcycles:cycles-spring-ai-starter:0.4.2'
 ```
 :::
 
@@ -68,7 +68,7 @@ cycles:
     estimate-unit: USD_MICROCENTS
     action-kind: llm.chat
     action-name: spring-ai-chat
-    fail-open: false                # true = log + proceed on Cycles errors
+    fail-open: false                # true = log + proceed when Cycles is unreachable or errors; budget denials always throw
 ```
 
 ### 3. Use ChatClient normally
@@ -96,13 +96,13 @@ public class OrderAgent {
 
 No annotations. No `@Cycles`. The advisor is auto-attached to every `ChatClient` built from the auto-configured `ChatClient.Builder` via a `ChatClientCustomizer`.
 
-### What v0.3.0 covers
+### What the starter covers
 
-Everything v0.2.0 shipped is still here — drop-in compatible — plus three new extension points and a trace-correlation tag.
+Current releases cover the following; the version that added each feature is in the [starter changelog](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/CHANGELOG.md).
 
 ✅ **Non-streaming `.call()`** — full reserve → call → commit (on success) / release (on exception) lifecycle. Deny throws `CyclesBudgetDeniedException` before the LLM is contacted.
 
-✅ **Streaming `.stream()`** — `CyclesBudgetStreamAdvisor` mirrors the lifecycle for `chatClient.prompt(...).stream()` invocations. Per-subscription reservation (wrapped in `Flux.defer`); commits on successful completion using usage from the last chunk; releases on stream error or subscriber cancellation. Reserve and commit failures surface as `onError` to the subscriber, matching reactive-idiomatic shape and the fail-fast contract of the non-streaming advisor.
+✅ **Streaming `.stream()`** — `CyclesBudgetStreamAdvisor` mirrors the lifecycle for `chatClient.prompt(...).stream()` invocations. Per-subscription reservation (wrapped in `Flux.defer`); commits on successful completion using usage from the last chunk; releases on stream error or subscriber cancellation. Budget denials surface as `onError` to the subscriber in both `fail-open` modes; transport failures, non-denial HTTP failures and reservation responses the advisor cannot use (an unrecognized decision, or `ALLOW` without a reservation ID) surface as `onError` with `fail-open=false`, while with `fail-open=true` the stream runs without a reservation. An exception from your own `SubjectResolver` or `PromptTokenEstimator` surfaces as `onError` in both modes. Since 0.4.0, commit failures follow the same durable handling as `.call()`: a transient, authentication or expired-reservation failure is queued for retry or event recovery and the stream completes normally, so watch the starter's logs, not only `onError`, for pending settlement. Only a commit rejected with another `4xx` under `fail-open=false` surfaces as `onError`.
 
 ✅ **Real `ChatResponse.Usage` extraction on commit** — when the LLM provider returns usage:
 - `cycles.spring-ai.estimate-unit=TOKENS`: commits `Usage.getTotalTokens()` directly.
@@ -179,11 +179,11 @@ Add the Cycles Spring Boot Starter to your project:
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-client-java-spring</artifactId>
-    <version>0.3.3</version>
+    <version>0.3.4</version>
 </dependency>
 ```
 ```groovy [Gradle]
-implementation 'io.runcycles:cycles-client-java-spring:0.3.3'
+implementation 'io.runcycles:cycles-client-java-spring:0.3.4'
 ```
 :::
 

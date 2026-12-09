@@ -564,7 +564,7 @@ curl -X POST http://localhost:7979/v1/admin/budgets/bulk-action \
   }'
 ```
 
-- `filter.tenant_id` is REQUIRED (cross-tenant budget bulk is explicitly out of scope — 400 if blank). Optional filters: `scope_prefix`, `unit`, `status`, `over_limit`, `has_debt`, `utilization_min`, `utilization_max`, `search`.
+- `filter.tenant_id` is REQUIRED (cross-tenant budget bulk is explicitly out of scope — 400 if blank). Optional filters: `scope_prefix`, `unit`, `status`, `over_limit`, `has_debt`, `utilization_min`, `utilization_max`, `search`. `scope_prefix` matches the scope itself and its descendants (admin 0.1.25.60+; earlier releases matched any string prefix, so `tenant:acme/workspace:eng` also matched `tenant:acme/workspace:engineering`), compared with the lowercase scope path.
 - `amount` is required for all 5 actions. `spent` is honored only on `RESET_SPENT`.
 - Per-row idempotency is derived from `{idempotency_key}:{scope}:{unit}`, so retrying the failed subset on a tighter filter cannot double-apply CREDIT / DEBIT / RESET / RESET_SPENT / REPAY_DEBT.
 - Per-row `error_code` values: `BUDGET_EXCEEDED`, `INVALID_TRANSITION` (unit mismatch / FROZEN / CLOSED), `NOT_FOUND`, `INTERNAL_ERROR`.
