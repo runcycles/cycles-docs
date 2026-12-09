@@ -540,7 +540,9 @@ ChatClientCustomizer cyclesChatClientCustomizer() {
 }
 ```
 
-At cutover, remove the override (or the switch) to attach the advisors, or add `@Cycles` without `dryRun`, but not both on the same call, or each call reserves twice.
+Tools wrapped with `CyclesToolGate.wrap(...)` also reserve live, so register the unwrapped tool callbacks during the shadow phase. In the shadow request, use the action, unit and estimate the advisor or tool gate will send once enabled, not the sample's values, so the shadow decisions predict enforcement.
+
+At cutover, remove the override (or the switch) to attach the advisors and wrap the tools again, or add `@Cycles` without `dryRun`, but not both on the same call, or each call reserves twice.
 
 ### Multi-tenant via SpEL
 

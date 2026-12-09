@@ -271,7 +271,7 @@ Each sample runs the check in the background with a fixed limit on pending check
 
 Send the same subject, action and estimate the enforced call will use, or the shadow data won't predict enforcement. Keep these limits in mind when reading the results:
 
-- **Dry runs consume nothing.** Each check sees the ledger as it is now, so a run whose calls each fit but together exceed the budget shows only `ALLOW`. Per-run or per-tenant totals of estimates and actual usage are a useful screen. To tell which call enforcement would have denied, replay each scope's reservations (at the estimate), commits and releases in order from your telemetry.
+- **Dry runs consume nothing.** Each check sees the ledger as it is now, so a run whose calls each fit but together exceed the budget shows only `ALLOW`. Per-run or per-tenant totals of estimates and actual usage are a useful screen. Telling exactly which call enforcement would have denied means replaying each scope's holds in order, which needs more than the samples log: for every call, its start time, scopes, estimate and unit (recorded before the check is queued), and its end time and outcome, including failures.
 - **Missing budgets.** If no scope in the subject's path has a budget, the dry run returns `decision: DENY` with `reason_code: BUDGET_NOT_FOUND`. A budget that exists only in another unit can return `400 UNIT_MISMATCH` instead.
 - **Actual usage.** A dry run creates no reservation to commit, so log the call's actual usage next to the shadow response.
 
