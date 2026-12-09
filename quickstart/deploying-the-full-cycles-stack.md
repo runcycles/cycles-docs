@@ -347,7 +347,8 @@ Generate a webhook secret encryption key and keep it. The admin server refuses t
 
 ```bash
 # Creates an owner-only key file once; rerunning keeps the existing key
-( umask 077; [ -s webhook-secret.key ] || { k=$(openssl rand -base64 32) && echo "$k" > webhook-secret.key; } )
+( umask 077; [ -s webhook-secret.key ] || { k=$(openssl rand -base64 32) && echo "$k" > webhook-secret.key; }
+  chmod 600 webhook-secret.key )
 ```
 
 Build and start the admin server with that key:

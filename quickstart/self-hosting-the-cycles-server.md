@@ -40,9 +40,9 @@ The fastest way to get the Cycles server running. No Java or Maven required:
 cd cycles-server
 # Generate each missing secret once into an owner-only .env
 ( umask 077; touch .env; chmod 600 .env
-  add() { grep -q "^$1=." .env || { v=$(openssl rand $2) && echo "$1=$v" >> .env; }; }
-  add REDIS_PASSWORD "-hex 32"
-  add ADMIN_API_KEY "-hex 32" )
+  add() { grep -q "^$1=." .env || { v=$(openssl rand "$2" "$3") && echo "$1=$v" >> .env; }; }
+  add REDIS_PASSWORD -hex 32
+  add ADMIN_API_KEY -hex 32 )
 set -a; . ./.env; set +a   # load the saved values into this shell
 docker compose -f docker-compose.prod.yml up -d
 ```
@@ -75,15 +75,15 @@ To run the Cycles Server, Admin Server and Events Service together, use one of t
 ```bash
 cd cycles-server
 ( umask 077; touch .env; chmod 600 .env
-  add() { grep -q "^$1=." .env || { v=$(openssl rand $2) && echo "$1=$v" >> .env; }; }
-  add REDIS_PASSWORD "-hex 32"
-  add ADMIN_API_KEY "-hex 32"
-  add WEBHOOK_SECRET_ENCRYPTION_KEY "-base64 32" )
+  add() { grep -q "^$1=." .env || { v=$(openssl rand "$2" "$3") && echo "$1=$v" >> .env; }; }
+  add REDIS_PASSWORD -hex 32
+  add ADMIN_API_KEY -hex 32
+  add WEBHOOK_SECRET_ENCRYPTION_KEY -base64 32 )
 set -a; . ./.env; set +a
 docker compose -f docker-compose.full-stack.prod.yml up -d
 ```
 
-Keep `WEBHOOK_SECRET_ENCRYPTION_KEY` stable across deployments. The admin server encrypts webhook signing secrets with it before storing them in Redis, and the Events Service decrypts them with the same key. A new key on a redeploy leaves the services healthy, but signed webhook deliveries fail.
+If you already run these compose files with exported values, write those values into `.env` first, so the block keeps them instead of generating new ones. Keep `WEBHOOK_SECRET_ENCRYPTION_KEY` stable across deployments. The admin server encrypts webhook signing secrets with it before storing them in Redis, and the Events Service decrypts them with the same key. A new key on a redeploy leaves the services healthy, but signed webhook deliveries fail.
 
 **Build from source.** `docker-compose.full-stack.yml` builds all three services, so clone `cycles-server-admin` and `cycles-server-events` next to `cycles-server` as sibling directories. It is for local development: with no `WEBHOOK_SECRET_ENCRYPTION_KEY` set, the admin and events services store webhook secrets in plaintext.
 
@@ -227,7 +227,8 @@ curl http://localhost:7878/actuator/health/liveness
 curl http://localhost:7878/actuator/health/readiness
 
 # Aggregate health — requires the admin key since 0.1.25.45
-# (with the compose quick start: set -a; . ./.env; set +a)
+# GHCR compose files: load the key with  set -a; . ./.env; set +a
+# Build-from-source compose files default to ADMIN_API_KEY=admin-bootstrap-key
 curl -H "X-Admin-API-Key: $ADMIN_API_KEY" http://localhost:7878/actuator/health
 ```
 
