@@ -94,7 +94,7 @@ Keep `WEBHOOK_SECRET_ENCRYPTION_KEY` stable across deployments. The admin server
 git clone https://github.com/runcycles/cycles-server-admin.git
 git clone https://github.com/runcycles/cycles-server-events.git
 cd cycles-server
-docker compose -f docker-compose.full-stack.yml up -d
+docker compose -f docker-compose.full-stack.yml up -d --wait
 ```
 
 The server is available at `http://localhost:7878`.
@@ -230,8 +230,9 @@ curl http://localhost:7878/actuator/health/liveness
 curl http://localhost:7878/actuator/health/readiness
 
 # Aggregate health — requires the admin key since 0.1.25.45
-# Use the key the server runs with: admin-bootstrap-key for the build-from-source
-# paths, or the .env value for the GHCR compose files (see the quick start)
+# Use the key the server runs with. Any compose file in cycles-server reads it
+# from cycles-server/.env when that file exists (see the quick start);
+# otherwise the build-from-source paths use admin-bootstrap-key
 curl -H "X-Admin-API-Key: ${ADMIN_API_KEY:-admin-bootstrap-key}" http://localhost:7878/actuator/health
 ```
 
