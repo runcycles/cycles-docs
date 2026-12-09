@@ -126,9 +126,11 @@ def submit_shadow_check(call_id: str, action_name: str, estimate: int) -> None:
     future.add_done_callback(lambda _: _slots.release())
 
 def answer(prompt: str) -> str:
-    call_id = str(uuid.uuid4())  # also log it with the call's actual usage
+    call_id = str(uuid.uuid4())
     submit_shadow_check(call_id, "openai:gpt-4o", 2_000_000)  # off the request path
-    return call_openai(prompt)  # unchanged
+    response = call_openai(prompt)  # unchanged
+    log_usage(call_id, response.usage)  # your usage telemetry, tagged with the same ID
+    return response.choices[0].message.content
 ```
 ```typescript [TypeScript]
 import { CyclesClient, CyclesConfig } from "runcycles";
@@ -185,9 +187,11 @@ function startShadowCheck(callId: string, actionName: string, estimate: number):
 }
 
 async function answer(prompt: string) {
-  const callId = crypto.randomUUID(); // also log it with the call's actual usage
+  const callId = crypto.randomUUID();
   startShadowCheck(callId, "openai:gpt-4o", 2_000_000); // off the request path
-  return callOpenAI(prompt); // unchanged
+  const response = await callOpenAI(prompt); // unchanged
+  logUsage(callId, response.usage); // your usage telemetry, tagged with the same ID
+  return response.choices[0].message.content;
 }
 ```
 ```java [Java (Spring Boot)]
@@ -219,7 +223,10 @@ public class ShadowCheck {
         this.props = props.getIfAvailable();
     }
 
-    /** Queue a check off the request thread. Never blocks or throws. */
+    /**
+     * Queue a check off the request thread. Never blocks or throws.
+     * callId: a UUID, also logged with the call's actual usage.
+     */
     public void submit(String callId, String actionName, long estimate) {
         if (cyclesClient == null || props == null) return;
         executor.execute(() -> check(callId, actionName, estimate));
@@ -260,7 +267,7 @@ public class ShadowCheck {
 ```
 :::
 
-Each sample runs the check in the background with a fixed limit on pending checks and skips the check when the limit is reached, so a slow Cycles server can't delay requests or pile up work. In Java, call `shadowCheck.submit(callId, "openai:gpt-4o", 2_000_000L)` before the unchanged call. With the starter on the classpath, `cycles.base-url` and `cycles.api-key` are required at startup; to run without Cycles, add `io.runcycles.client.java.spring.autoconfigure.CyclesAutoConfiguration` to `spring.autoconfigure.exclude`, and `ShadowCheck` then skips every check.
+Each sample runs the check in the background with a fixed limit on pending checks and skips the check when the limit is reached, so a slow Cycles server can't delay requests or pile up work. In Java, call `shadowCheck.submit(callId, "openai:gpt-4o", 2_000_000L)` before the unchanged call, with `callId = UUID.randomUUID().toString()` logged next to the call's usage (the idempotency key it builds must stay within 256 characters). With the starter on the classpath, `cycles.base-url` and `cycles.api-key` are required at startup; to run without Cycles, add `io.runcycles.client.java.spring.autoconfigure.CyclesAutoConfiguration` to `spring.autoconfigure.exclude`, and `ShadowCheck` then skips every check.
 
 Send the same subject, action and estimate the enforced call will use, or the shadow data won't predict enforcement. Keep these limits in mind when reading the results:
 

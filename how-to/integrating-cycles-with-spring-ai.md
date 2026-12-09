@@ -529,7 +529,18 @@ public class AgentService {
 
 ### Shadow rollout
 
-Start in shadow mode to measure budget impact before enforcing. Don't put `dryRun = true` on the method that serves traffic: with it, the guarded method does **not** execute and the call returns a `DryRunResult` instead of the chat content. Keep the chat call unannotated during the shadow phase and send a dry-run reservation beside it with `CyclesClient`; see [Running shadow checks from application code](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code) for a Spring example. If you use the auto-configured Spring AI advisors, set `cycles.spring-ai.enabled=false` during the shadow phase: with them on, every `ChatClient` call already makes a live reservation. At cutover, turn the advisors back on or add `@Cycles` without `dryRun`, but not both on the same call, or each call reserves twice.
+Start in shadow mode to measure budget impact before enforcing. Don't put `dryRun = true` on the method that serves traffic: with it, the guarded method does **not** execute and the call returns a `DryRunResult` instead of the chat content. Keep the chat call unannotated during the shadow phase and send a dry-run reservation beside it with `CyclesClient`; see [Running shadow checks from application code](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code) for a Spring example. If you use the auto-configured Spring AI advisors, keep them off your chat clients during the shadow phase: with them on, every `ChatClient` call already makes a live reservation. Set `cycles.spring-ai.enabled=false`, or, if your application injects other starter beans such as `CyclesToolGate` (which that switch also removes), declare a no-op bean with the starter's customizer name:
+
+```java
+import org.springframework.ai.chat.client.ChatClientCustomizer;
+
+@Bean
+ChatClientCustomizer cyclesChatClientCustomizer() {
+    return builder -> { };  // shadow phase: don't attach the Cycles advisors
+}
+```
+
+At cutover, remove the override (or the switch) to attach the advisors, or add `@Cycles` without `dryRun`, but not both on the same call, or each call reserves twice.
 
 ### Multi-tenant via SpEL
 
