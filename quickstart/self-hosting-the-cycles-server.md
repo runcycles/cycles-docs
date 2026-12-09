@@ -38,14 +38,16 @@ The fastest way to get the Cycles server running. No Java or Maven required:
 
 ```bash
 cd cycles-server
-# Generate each secret once into .env; Compose loads it on every run
-touch .env
-grep -q '^REDIS_PASSWORD=' .env || echo "REDIS_PASSWORD=$(openssl rand -hex 24)" >> .env
-grep -q '^ADMIN_API_KEY=' .env || echo "ADMIN_API_KEY=$(openssl rand -hex 24)" >> .env
+# Generate each missing secret once into an owner-only .env
+( umask 077; touch .env; chmod 600 .env
+  add() { grep -q "^$1=." .env || { v=$(openssl rand $2) && echo "$1=$v" >> .env; }; }
+  add REDIS_PASSWORD "-hex 32"
+  add ADMIN_API_KEY "-hex 32" )
+set -a; . ./.env; set +a   # load the saved values into this shell
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-Rerunning the block keeps the existing values, so upgrades reuse the same credentials. `.env` holds secrets: keep it private and out of version control (the `cycles-server` repository doesn't ignore it). A variable exported in your shell overrides the `.env` value.
+Rerunning the block keeps the existing values, so restarts and upgrades reuse the same credentials. Loading `.env` into the shell keeps exported variables from overriding it, and gives later commands `$ADMIN_API_KEY`; in a new shell, run `set -a; . ./.env; set +a` from `cycles-server` again. `.env` holds secrets: keep it out of version control (the `cycles-server` repository doesn't ignore it).
 
 This pulls the runtime image pinned in `docker-compose.prod.yml` (`ghcr.io/runcycles/cycles-server:0.1.25.62` at the time of writing) and starts it with Redis. The prod compose file requires `REDIS_PASSWORD` and `ADMIN_API_KEY` to be set and fails fast if either is missing.
 
@@ -72,10 +74,12 @@ To run the Cycles Server, Admin Server and Events Service together, use one of t
 
 ```bash
 cd cycles-server
-touch .env
-grep -q '^REDIS_PASSWORD=' .env || echo "REDIS_PASSWORD=$(openssl rand -hex 24)" >> .env
-grep -q '^ADMIN_API_KEY=' .env || echo "ADMIN_API_KEY=$(openssl rand -hex 24)" >> .env
-grep -q '^WEBHOOK_SECRET_ENCRYPTION_KEY=' .env || echo "WEBHOOK_SECRET_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
+( umask 077; touch .env; chmod 600 .env
+  add() { grep -q "^$1=." .env || { v=$(openssl rand $2) && echo "$1=$v" >> .env; }; }
+  add REDIS_PASSWORD "-hex 32"
+  add ADMIN_API_KEY "-hex 32"
+  add WEBHOOK_SECRET_ENCRYPTION_KEY "-base64 32" )
+set -a; . ./.env; set +a
 docker compose -f docker-compose.full-stack.prod.yml up -d
 ```
 
@@ -223,6 +227,7 @@ curl http://localhost:7878/actuator/health/liveness
 curl http://localhost:7878/actuator/health/readiness
 
 # Aggregate health — requires the admin key since 0.1.25.45
+# (with the compose quick start: set -a; . ./.env; set +a)
 curl -H "X-Admin-API-Key: $ADMIN_API_KEY" http://localhost:7878/actuator/health
 ```
 

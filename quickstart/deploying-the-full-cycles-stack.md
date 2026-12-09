@@ -346,8 +346,8 @@ docker run -d --name cycles-redis -p 6379:6379 redis:7-alpine
 Generate a webhook secret encryption key and keep it. The admin server refuses to start without one, and it encrypts webhook signing secrets with it. If you add the [Events Service](/quickstart/deploying-the-events-service) later, give it the same key so it can decrypt them:
 
 ```bash
-# Creates the key once; rerunning keeps the existing file. Keep it private.
-[ -f webhook-secret.key ] || openssl rand -base64 32 > webhook-secret.key
+# Creates an owner-only key file once; rerunning keeps the existing key
+( umask 077; [ -s webhook-secret.key ] || { k=$(openssl rand -base64 32) && echo "$k" > webhook-secret.key; } )
 ```
 
 Build and start the admin server with that key:
