@@ -28,7 +28,7 @@ This guide shows Python and TypeScript. For Spring Boot, equivalent patterns use
 
 Start by deploying the Cycles stack and using the **decide endpoint** as a side-channel to observe what budget decisions would be made without blocking any calls.
 
-The samples read the connection settings from the environment. `CYCLES_TENANT` must be the tenant your API key belongs to: the decide request uses it as the subject, and because the samples swallow errors, a missing tenant would fail every check silently.
+The samples read the connection settings from the environment. `CYCLES_TENANT` must be the tenant your API key belongs to: the decide request uses it as the subject. The client returns HTTP errors as a response instead of raising, so check for success before logging the decision; otherwise a missing tenant or a rejected key looks like an empty decision.
 
 ```bash
 export CYCLES_BASE_URL="http://localhost:7878"
@@ -45,12 +45,13 @@ The `dry_run` flag on the `@cycles` decorator / `withCycles` HOF skips executing
 import logging
 import uuid
 
-from runcycles import CyclesClient, CyclesConfig
+from runcycles import CyclesClient, CyclesConfig, set_default_client
 
 logger = logging.getLogger(__name__)
 
 config = CyclesConfig.from_env()
 client = CyclesClient(config)
+set_default_client(client)  # used by @cycles in Stage 2
 
 def existing_chat_function(prompt: str) -> str:
     # Observe: check what Cycles would decide, but don't block
@@ -61,7 +62,10 @@ def existing_chat_function(prompt: str) -> str:
             "action": {"kind": "llm.completion", "name": "openai:gpt-4o"},
             "estimate": {"amount": 2000000, "unit": "USD_MICROCENTS"},
         })
-        logger.info("Cycles decision: %s", decision.get_body_attribute("decision"))
+        if decision.is_success:
+            logger.info("Cycles decision: %s", decision.get_body_attribute("decision"))
+        else:
+            logger.warning("Cycles decide failed: %s %s", decision.status, decision.error_message)
     except Exception:
         pass  # Don't let observation failures affect production
 
@@ -69,9 +73,10 @@ def existing_chat_function(prompt: str) -> str:
     return call_openai(prompt)
 ```
 ```typescript [TypeScript]
-import { CyclesClient, CyclesConfig } from "runcycles";
+import { CyclesClient, CyclesConfig, setDefaultClient } from "runcycles";
 
 const client = new CyclesClient(CyclesConfig.fromEnv());
+setDefaultClient(client); // used by withCycles in Stage 2
 
 async function existingChatFunction(prompt: string) {
   // Observe: check what Cycles would decide, but don't block
@@ -83,7 +88,11 @@ async function existingChatFunction(prompt: string) {
       action: { kind: "llm.completion", name: "openai:gpt-4o" },
       estimate: { amount: 2000000, unit: "USD_MICROCENTS" },
     });
-    console.log("Cycles decision:", decision.body?.decision);
+    if (decision.isSuccess) {
+      console.log("Cycles decision:", decision.body?.decision);
+    } else {
+      console.warn("Cycles decide failed:", decision.status, decision.errorMessage);
+    }
   } catch {
     // Don't let observation failures affect production
   }

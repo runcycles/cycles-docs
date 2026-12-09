@@ -17,7 +17,7 @@ With non-streaming calls, the `@cycles` decorator handles the full lifecycle aut
 
 ## The pattern
 
-Both samples build the client from environment variables (`CYCLES_BASE_URL`, `CYCLES_API_KEY` and `CYCLES_TENANT`) and pass no subject, so the reservation uses `CYCLES_TENANT`. Set it to the tenant your API key belongs to; without it, the client raises before reserving.
+The samples build the client from environment variables (`CYCLES_BASE_URL`, `CYCLES_API_KEY` and `CYCLES_TENANT`). Set `CYCLES_TENANT` to the tenant your API key belongs to. The `stream_reservation` and `reserveForStream` samples pass no subject, so the client takes it from the config; with no subject field there, it raises before reserving.
 
 ### Python
 
@@ -87,7 +87,8 @@ from runcycles import (
     Unit, CyclesMetrics,
 )
 
-client = CyclesClient(CyclesConfig.from_env())
+config = CyclesConfig.from_env()
+client = CyclesClient(config)
 openai_client = OpenAI()
 
 def stream_with_budget(prompt: str, max_tokens: int = 1024) -> str:
@@ -96,7 +97,7 @@ def stream_with_budget(prompt: str, max_tokens: int = 1024) -> str:
     # 1. Reserve worst-case budget
     res = client.create_reservation(ReservationCreateRequest(
         idempotency_key=key,
-        subject=Subject(tenant="acme", agent="streaming-agent"),
+        subject=Subject(tenant=config.tenant, agent="streaming-agent"),
         action=Action(kind="llm.completion", name="gpt-4o"),
         estimate=Amount(unit=Unit.USD_MICROCENTS,
                         amount=max_tokens * 1_000),  # worst case

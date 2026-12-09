@@ -30,7 +30,7 @@ export CYCLES_TENANT="acme"   # the tenant your API key belongs to
 export GOOGLE_API_KEY="..."
 ```
 
-`CyclesConfig.fromEnv()` reads these variables. `withCycles` and `reserveForStream` take the subject's tenant from `CYCLES_TENANT` when a call doesn't set one; without it they throw before reserving.
+`CyclesConfig.fromEnv()` reads the `CYCLES_` variables above. `withCycles` and `reserveForStream` fill each subject field a call doesn't set from the client config, so `tenant` comes from `CYCLES_TENANT`. If neither the call nor the config sets any subject field, they throw before reserving.
 
 ## Non-streaming calls with withCycles
 
