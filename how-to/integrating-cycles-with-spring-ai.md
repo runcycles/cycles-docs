@@ -542,7 +542,7 @@ ChatClientCustomizer cyclesChatClientCustomizer() {
 
 Tools wrapped with `CyclesToolGate.wrap(...)` also reserve live, so register the unwrapped tool callbacks during the shadow phase. In the shadow request, use the action, unit and estimate the advisor or tool gate will send once enabled, not the sample's values, so the shadow decisions predict enforcement. The sample takes a fixed subject from `CyclesProperties`; if you register a custom `SubjectResolver`, resolve the subject with it on the request thread and pass that subject to the queued check, or the check evaluates a different scope path than the advisor will.
 
-At cutover, remove the override (or the switch) to attach the advisors and wrap the tools again, or add `@Cycles` without `dryRun` (it doesn't use the Spring AI `SubjectResolver`, so give it the same subject through annotation attributes or [`CyclesFieldResolver`](/how-to/custom-field-resolvers-in-cycles) beans), but not both on the same call, or each call reserves twice.
+At cutover, remove the override (or the switch) to attach the advisors and wrap the tools again, or, for non-streaming calls, add `@Cycles` without `dryRun` (it doesn't use the Spring AI `SubjectResolver`, so give it the same subject through annotation attributes or [`CyclesFieldResolver`](/how-to/custom-field-resolvers-in-cycles) beans), but not both on the same call, or each call reserves twice. For `.stream()` calls, restore `CyclesBudgetStreamAdvisor`, which reserves per subscription and settles when the stream ends; `@Cycles` on a method returning a `Flux` commits when the method returns the publisher, not when the stream completes.
 
 ### Multi-tenant via SpEL
 
