@@ -45,7 +45,7 @@ Most pages poll their backends on a page-specific interval — see the [deployme
 
 ## Overview screen
 
-The Overview is the landing page. It opens on eight parallel fetches — the `/v1/admin/overview` aggregate plus seven list queries (API keys, the last 10 audit entries, budgets at ≥ 90% utilization, frozen budgets, closed tenants, budgets with debt, and webhooks) — that together hydrate the counter strip, the four donut charts, the six attention cards, and the recent-operator-activity feed. The fetches resolve independently, so one flaky endpoint degrades to an error banner instead of blanking the page.
+The Overview is the landing page. Each refresh first fetches, in parallel, the `/v1/admin/overview` aggregate, the last 10 audit entries, and the first pages of frozen budgets and budgets with debt. When the counters change, or periodically, it also walks the paginated lists of active API keys, budgets at ≥ 90% utilization, closed tenants and webhooks. Together these hydrate the counter strip, the four donut charts, the six attention cards, and the recent-operator-activity feed. The supporting queries resolve independently, so a failing list endpoint degrades to an error banner while the rest of the page renders. If the overview aggregate itself fails on first load, the page shows the error banner over the loading skeleton.
 
 The payload includes optional aggregates beyond the visible cards. `recent_denials_by_reason` is populated by v0.1.25.x admin servers and lets operators see denial distribution even when the recent-event sample is capped. `quota_health`, `access_control_stats`, and `tenant_counts.in_observe_mode` are reserved for v0.1.26+ action-governance servers; dashboards should render them when present and tolerate null or absent values on v0.1.25.x reference servers. See [Action Governance Preview](/protocol/action-governance-preview-in-cycles).
 
@@ -75,13 +75,13 @@ Under the donuts, six attention cards surface actionable work: Budgets at or nea
 Press `Cmd+K` on macOS or `Ctrl+K` on Linux/Windows to open the palette. It is a navigation tool, not an action runner — it never mutates anything and applies no capability gating. Two modes:
 
 - **Tenant fuzzy search (default).** Type a tenant name or ID fragment; the palette filters a cached tenant list (60s TTL, up to 150 prefetched with a "Load more" affordance) and Enter jumps to the tenant detail page.
-- **Slash commands.** Type `/` to list them: `/wh <subscription_id>` (or `/webhook`) opens a webhook detail page, `/tenant <tenant_id>` (or `/t`) opens a tenant by exact ID, `/key <key_id>` opens the Audit view filtered by that key, `/audit <log_id or resource_id>` searches the audit log, and `/event <event_id>` filters the Events view. Budget and reservation ID jumps are intentionally not offered — those views don't honor the needed URL filters yet.
+- **Slash commands.** Type `/` to list them: `/wh <subscription_id>` (or `/webhook`) opens a webhook detail page, `/tenant <tenant_id>` (or `/t`) opens a tenant by exact ID, `/key <key_id>` opens the Audit view filtered by that key, `/audit <log_id or resource_id>` searches the audit log, `/event <correlation_id or scope>` searches the Events view, `/budget <text>` searches budgets by tenant ID or scope substring, and `/res <tenant_id>` (or `/reservation`) opens the reservations for a tenant.
 
 ### Bulk action lanes
 
 The Tenants, Webhooks, and Budgets pages expose a filter-then-bulk workflow:
 
-1. Apply filters in the page toolbar (`status`, `plan`, `over_limit`, etc.) until the row count is what you want to act on.
+1. Apply filters in the page toolbar (`status`, `plan`, `over_limit`, etc.) until the row count is what you want to act on. On Budgets, **Scope prefix** matches whole path segments with admin 0.1.25.60+: `tenant:acme/workspace:eng` selects that scope and everything below it, not `workspace:engineering`. For a partial name, clear the incomplete prefix and use **Search**; the list and the bulk action apply both filters together. Budget bulk actions are per tenant, so **Bulk action** stays disabled until a tenant is selected in the Tenant dropdown.
 2. Click **Bulk action**. A side panel opens with the `expected_count` pre-filled from the current filter.
 3. Pick the action. Tenants: `SUSPEND`, `REACTIVATE`, `CLOSE`. Webhooks: `PAUSE`, `RESUME`, `DELETE`. Budgets (v0.1.25.35+, requires admin v0.1.25.29+): `CREDIT`, `DEBIT`, `RESET`, `RESET_SPENT`, `REPAY_DEBT`. A blast-radius summary confirms before execution.
 4. The dashboard calls `POST /v1/admin/tenants/bulk-action`, `/v1/admin/webhooks/bulk-action`, or `/v1/admin/budgets/bulk-action` with the filter, the `expected_count` safety gate, and an idempotency key generated from the current session.

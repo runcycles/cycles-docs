@@ -23,7 +23,7 @@ A single pane for all operator tasks, capability-gated by the admin key:
 
 | Page | Purpose |
 |---|---|
-| **Overview** | Single-request aggregated health dashboard — entity counts, top offenders, failing webhooks, over-limit scopes |
+| **Overview** | Aggregated health dashboard (the `/v1/admin/overview` aggregate plus supporting list queries) — entity counts, top offenders, failing webhooks, over-limit scopes |
 | **Tenants** | Tenant list + detail with budgets, API keys, and policies tabs |
 | **Budgets** | Tenant-scoped budget list with utilization/debt bars; inline `RESET` and `RESET_SPENT` |
 | **Events** | Correlation-first investigation tool with expandable detail rows |
@@ -35,11 +35,11 @@ A single pane for all operator tasks, capability-gated by the admin key:
 
 Incident-response actions (freeze budget, suspend tenant, revoke API key, pause webhook, force-release reservation, emergency tenant-wide freeze) are one-click with confirmation and blast-radius summaries.
 
-### Power-user features (v0.1.25.24+)
+### Power-user features
 
-- **Command palette** — press `Cmd+K` on macOS or `Ctrl+K` on Linux/Windows to jump to any tenant, budget, webhook, or API key by ID or name. The palette also exposes the common incident actions without navigating.
-- **Bulk action lanes** — the Tenants and Webhooks pages expose a filter-then-bulk workflow that maps onto the admin bulk endpoints (`POST /v1/admin/tenants/bulk-action`, `POST /v1/admin/webhooks/bulk-action`). The UI surfaces the `expected_count` safety gate, the 500-match `LIMIT_EXCEEDED` ceiling, and per-row succeeded/failed/skipped results.
-- **Tenant hierarchy breadcrumbs** — detail pages show `tenant → workspace → app → workflow` so operators can navigate back up the scope path without losing context.
+- **Command palette** — press `Cmd+K` on macOS or `Ctrl+K` on Linux/Windows to jump to a tenant by name or ID, or use slash commands such as `/wh`, `/tenant`, `/key`, `/audit`, `/event`, `/budget` and `/res`. See [Using the Cycles Dashboard](/how-to/using-the-cycles-dashboard) for the full list.
+- **Bulk action lanes** — the Tenants, Webhooks and Budgets pages expose a filter-then-bulk workflow that maps onto the admin bulk endpoints (`POST /v1/admin/tenants/bulk-action`, `POST /v1/admin/webhooks/bulk-action`, `POST /v1/admin/budgets/bulk-action`). The UI surfaces the `expected_count` safety gate, the 500-match `LIMIT_EXCEEDED` ceiling, and per-row succeeded/failed/skipped results.
+- **Tenant hierarchy links** — tenant detail pages link to parent and child tenants.
 - **RESET_SPENT inline funding** — the Budgets page exposes `RESET_SPENT` alongside `RESET`, clearing `spent` for a new billing period without disturbing `reserved`/`debt`. Matches the server-side funding operation added in `cycles-server-admin` v0.1.25.18.
 
 ## Architecture
@@ -103,7 +103,7 @@ services:
       - cycles
 
   dashboard:
-    image: ghcr.io/runcycles/cycles-dashboard:0.1.25.90
+    image: ghcr.io/runcycles/cycles-dashboard:0.1.25.91
     restart: unless-stopped
     # No exposed ports — only reachable through Caddy.
     environment:
@@ -257,7 +257,7 @@ The dashboard uses `X-Admin-API-Key` exclusively for authentication. There is no
 1. User enters the admin API key on the login page.
 2. Dashboard calls `GET /v1/auth/introspect` to validate and retrieve capabilities.
 3. Sidebar navigation is gated by capability booleans (`view_overview`, `view_budgets`, etc.) — the admin server decides what's visible.
-4. On 401/403 from any API call, the session is cleared and the user is redirected to login.
+4. On a 401 for an invalid or missing key, the session is cleared and the user is redirected to login. A 403 (the key lacks permission for that operation) keeps the session and shows the error in the view.
 5. Key is stored in `sessionStorage` — survives page refresh, cleared on tab/browser close. Never written to `localStorage` or cookies.
 6. Session idle timeout (30 min) and absolute timeout (8 h) enforced client-side, checked every 15 s.
 7. Login rate limiting — exponential backoff after 3 failed attempts (5 s → 10 s → 20 s → 40 s → 60 s cap).
@@ -280,7 +280,7 @@ Each page manages its own polling lifecycle via a `usePolling` composable. Inter
 - **Never expose ports 7878, 7979, or 6379** to the public internet. Only the TLS proxy (443/80) should be reachable; the runtime, admin, and Redis containers must stay on the internal Docker network.
 - **HTTPS only** — the admin key is sent on every request. Caddy or a load balancer with TLS 1.2+ in front.
 - **Rotate the admin key** periodically (`openssl rand -base64 32`).
-- **Set `REDIS_PASSWORD`** — the default has no authentication.
+- **Set a nonempty `REDIS_PASSWORD`** — the production Compose file refuses to start without one.
 - **Store secrets in a secrets manager** (Vault, AWS Secrets Manager, etc.), not in git or `.env` files committed to the repo.
 - **Subresource Integrity (SRI)** hashes are baked into all production assets via `vite-plugin-sri-gen`.
 - The default `default.conf.template` ships with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, CSP, Permissions-Policy, and `server_tokens off`. The TLS variant (`nginx-ssl.conf.example`) adds HSTS.
@@ -297,7 +297,7 @@ Each page manages its own polling lifecycle via a `usePolling` composable. Inter
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `ADMIN_API_KEY` | Yes | — | Admin API key for `X-Admin-API-Key`. **Must be the same value on `cycles-admin` and `cycles-server`** — admin-on-behalf-of calls (force-release reservation) authenticate on both. |
-| `REDIS_PASSWORD` | Recommended | (empty) | Redis authentication password |
+| `REDIS_PASSWORD` | Yes | — | Redis authentication password; the production Compose file stops during interpolation if it is unset |
 | `WEBHOOK_SECRET_ENCRYPTION_KEY` | Yes | — | AES-256-GCM key for webhook signing secrets at rest; required by the admin and events services unless their explicit local-development plaintext escape hatch is enabled |
 | `EVENT_TTL_DAYS` / `DELIVERY_TTL_DAYS` | No | `90` / `14` | Event and delivery retention in whole days. Use the same positive values on `cycles-server`, `cycles-admin` and `cycles-events` so record expiry and index cleanup stay aligned; the events worker rejects zero or negative values at startup |
 | `DASHBOARD_CORS_ORIGIN` | Dev only | `http://localhost:5173` | CORS origin — only needed when the browser calls the admin server directly (dev mode); unused in standard production |
