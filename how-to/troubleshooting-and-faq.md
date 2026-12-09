@@ -189,13 +189,18 @@ const config = new CyclesConfig({
 
 **Symptom:** A guarded call fails before anything reaches the server, with `ValueError` (Python) or `Error` (TypeScript): `Subject must have at least one standard field (tenant, workspace, app, workflow, agent, or toolset)`.
 
-**Cause:** The call sets no subject field, so the client fills the subject from its config, and the config has none either. `CyclesConfig.from_env()` / `CyclesConfig.fromEnv()` read the tenant from `CYCLES_TENANT`, and the other subject fields from `CYCLES_WORKSPACE`, `CYCLES_APP`, `CYCLES_WORKFLOW`, `CYCLES_AGENT` and `CYCLES_TOOLSET`. The error means none of the six is set, on the call or in the config.
+**Cause:** The subject the client checks has none of the six standard fields. That happens in two ways:
+
+- The call sets no subject field, so the client fills them from its config, and the config has none either. `CyclesConfig.from_env()` / `CyclesConfig.fromEnv()` read them from `CYCLES_TENANT`, `CYCLES_WORKSPACE`, `CYCLES_APP`, `CYCLES_WORKFLOW`, `CYCLES_AGENT` and `CYCLES_TOOLSET`.
+- The call passes its own `Subject` object without a standard field, for example `stream_reservation(subject=Subject(dimensions={...}))` in Python. `stream_reservation` uses a `Subject` you pass as-is and does not fill it from the config.
 
 **Fix:** Set `CYCLES_TENANT` to the tenant your API key belongs to (or pass `tenant` when building `CyclesConfig`):
 
 ```bash
 export CYCLES_TENANT="acme"
 ```
+
+When you pass your own `Subject`, include `tenant` (and any other scope fields) in it.
 
 A different tenant from the key's is rejected by the server with `403 FORBIDDEN` (see "FORBIDDEN (403) — tenant mismatch" above).
 
