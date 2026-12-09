@@ -31,11 +31,14 @@ The full Cycles stack includes three services: the **Cycles Server** (runtime en
 The fastest way to get the Cycles server running. No Java or Maven required:
 
 ```bash
+git clone https://github.com/runcycles/cycles-server.git
 cd cycles-server
+export REDIS_PASSWORD=$(openssl rand -base64 24)
+export ADMIN_API_KEY=$(openssl rand -base64 24)
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-This pulls the runtime image pinned in `docker-compose.prod.yml` (`ghcr.io/runcycles/cycles-server:0.1.25.60` at the time of writing) and starts it with Redis. The prod compose file requires `REDIS_PASSWORD` and `ADMIN_API_KEY` to be set and fails fast if either is missing.
+This pulls the runtime image pinned in `docker-compose.prod.yml` (`ghcr.io/runcycles/cycles-server:0.1.25.62` at the time of writing) and starts it with Redis. The prod compose file requires `REDIS_PASSWORD` and `ADMIN_API_KEY` to be set and fails fast if either is missing.
 
 ::: tip Pinning versions
 `docker-compose.prod.yml` pins a specific version tag so deployments are reproducible. To upgrade, update the existing pin to the new tag and re-run `docker compose -f docker-compose.prod.yml up -d`. Check [GitHub releases](https://github.com/runcycles/cycles-server/releases) for the current stable version.
@@ -54,15 +57,26 @@ This uses `docker-compose.yml` which builds from source via the multi-stage Dock
 
 ### Full stack (with Admin Server)
 
-To run both the Cycles Server and Admin Server together:
+To run the Cycles Server, Admin Server and Events Service together, use one of the full-stack compose files in `cycles-server`.
+
+**GHCR images.** `docker-compose.full-stack.prod.yml` requires three secrets and fails fast if any is missing. All services share the same `WEBHOOK_SECRET_ENCRYPTION_KEY`:
 
 ```bash
 cd cycles-server
-docker compose -f docker-compose.full-stack.yml up -d       # build from source
-docker compose -f docker-compose.full-stack.prod.yml up -d   # use GHCR images
+export REDIS_PASSWORD=$(openssl rand -base64 24)
+export ADMIN_API_KEY=$(openssl rand -base64 24)
+export WEBHOOK_SECRET_ENCRYPTION_KEY=$(openssl rand -base64 32)
+docker compose -f docker-compose.full-stack.prod.yml up -d
 ```
 
-The full-stack compose files expect `cycles-server-admin` and `cycles-server-events` to be cloned alongside as sibling directories.
+**Build from source.** `docker-compose.full-stack.yml` builds all three services, so clone `cycles-server-admin` and `cycles-server-events` next to `cycles-server` as sibling directories. It is for local development: with no `WEBHOOK_SECRET_ENCRYPTION_KEY` set, the admin and events services store webhook secrets in plaintext.
+
+```bash
+git clone https://github.com/runcycles/cycles-server-admin.git
+git clone https://github.com/runcycles/cycles-server-events.git
+cd cycles-server
+docker compose -f docker-compose.full-stack.yml up -d
+```
 
 The server is available at `http://localhost:7878`.
 

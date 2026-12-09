@@ -336,21 +336,29 @@ Start Redis:
 docker run -d --name cycles-redis -p 6379:6379 redis:7-alpine
 ```
 
-Build and start the admin server:
+Generate the webhook secret encryption key once. The admin server refuses to start without it, and the Cycles Server needs the same value to read webhook secrets the admin server encrypts:
 
 ```bash
+openssl rand -base64 32   # copy the output
+```
+
+Build and start the admin server, pasting the key:
+
+```bash
+export WEBHOOK_SECRET_ENCRYPTION_KEY=<key from above>
 cd cycles-server-admin/cycles-admin-service
 mvn clean package -DskipTests
 REDIS_HOST=localhost REDIS_PORT=6379 REDIS_PASSWORD= ADMIN_API_KEY=admin-bootstrap-key \
   java -jar cycles-admin-service-api/target/cycles-admin-service-api-*.jar
 ```
 
-In a second terminal, build and start the cycles server:
+In a second terminal, build and start the Cycles Server with the same key and admin key:
 
 ```bash
+export WEBHOOK_SECRET_ENCRYPTION_KEY=<same key>
 cd cycles-server/cycles-protocol-service
 mvn clean package -DskipTests
-REDIS_HOST=localhost REDIS_PORT=6379 \
+REDIS_HOST=localhost REDIS_PORT=6379 ADMIN_API_KEY=admin-bootstrap-key \
   java -jar cycles-protocol-service-api/target/cycles-protocol-service-api-*.jar
 ```
 
