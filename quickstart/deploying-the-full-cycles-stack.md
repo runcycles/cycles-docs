@@ -187,6 +187,7 @@ For a web UI on top of this stack — operator workflows for tenants, budgets, w
 - **Docker** and **Docker Compose** (for the quick path — no Java needed), or
 - **Java 21+** and **Maven 3.9+** (for running from source without Docker)
 - **Redis 7+** (if not using Docker)
+- **OpenSSL** (the `openssl` command, to generate the webhook key when running from source)
 
 Verify Docker is ready:
 
@@ -330,27 +331,43 @@ Both should return `{"status":"UP"}`.
 
 ### Option C: Running from source
 
+Clone the two servers into the same parent directory, and run each terminal's commands from that directory:
+
+```bash
+git clone https://github.com/runcycles/cycles-server.git
+git clone https://github.com/runcycles/cycles-server-admin.git
+```
+
 Start Redis:
 
 ```bash
 docker run -d --name cycles-redis -p 6379:6379 redis:7-alpine
 ```
 
-Build and start the admin server:
+Generate a webhook secret encryption key and keep it. The admin server refuses to start without one, and it encrypts webhook signing secrets with it. If you add the [Events Service](/quickstart/deploying-the-events-service) later, give it the same key so it can decrypt them:
 
 ```bash
+# Creates an owner-only key file once; rerunning keeps the existing key
+( umask 077; [ -s webhook-secret.key ] || { k=$(openssl rand -base64 32) && echo "$k" > webhook-secret.key; }
+  chmod 600 webhook-secret.key )
+```
+
+Build and start the admin server with that key:
+
+```bash
+export WEBHOOK_SECRET_ENCRYPTION_KEY=$(cat webhook-secret.key)
 cd cycles-server-admin/cycles-admin-service
 mvn clean package -DskipTests
 REDIS_HOST=localhost REDIS_PORT=6379 REDIS_PASSWORD= ADMIN_API_KEY=admin-bootstrap-key \
   java -jar cycles-admin-service-api/target/cycles-admin-service-api-*.jar
 ```
 
-In a second terminal, build and start the cycles server:
+In a second terminal, build and start the Cycles Server with the same admin key:
 
 ```bash
 cd cycles-server/cycles-protocol-service
 mvn clean package -DskipTests
-REDIS_HOST=localhost REDIS_PORT=6379 \
+REDIS_HOST=localhost REDIS_PORT=6379 ADMIN_API_KEY=admin-bootstrap-key \
   java -jar cycles-protocol-service-api/target/cycles-protocol-service-api-*.jar
 ```
 
