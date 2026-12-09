@@ -18,6 +18,14 @@ This guide shows how to add budget governance to an Express.js application using
 npm install runcycles express
 ```
 
+```bash
+export CYCLES_BASE_URL="http://localhost:7878"
+export CYCLES_API_KEY="cyc_live_..."
+export CYCLES_TENANT="acme"   # the tenant your API key belongs to
+```
+
+`CyclesConfig.fromEnv()` reads the `CYCLES_` variables above. `withCycles` and `reserveForStream` fill each subject field a call doesn't set from the client config, so `tenant` comes from `CYCLES_TENANT`. If neither the call nor the config sets any subject field, they throw before reserving.
+
 ## Pattern overview
 
 Two patterns work well with Express:
