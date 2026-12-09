@@ -230,9 +230,9 @@ curl http://localhost:7878/actuator/health/liveness
 curl http://localhost:7878/actuator/health/readiness
 
 # Aggregate health — requires the admin key since 0.1.25.45
-# Use the key the server runs with. Any compose file in cycles-server reads it
-# from cycles-server/.env when that file exists (see the quick start);
-# otherwise the build-from-source paths use admin-bootstrap-key
+# Run from cycles-server. Compose deployments read the key from .env when it
+# exists; otherwise the build-from-source paths use admin-bootstrap-key
+[ -f .env ] && ADMIN_API_KEY=$(sed -n 's/^ADMIN_API_KEY=//p' .env)
 curl -H "X-Admin-API-Key: ${ADMIN_API_KEY:-admin-bootstrap-key}" http://localhost:7878/actuator/health
 ```
 
