@@ -378,9 +378,10 @@ print(response.body)
 ```python
 @cycles(estimate=500, dry_run=True)
 def dry_run_func() -> str:
-    return "This won't consume budget"
+    return "never returned: dry_run skips the function"
 
-dry_run_func()
+result = dry_run_func()  # a DryRunResult; the function body does not run
+print(result.decision)
 # Check balances — they haven't changed
 ```
 

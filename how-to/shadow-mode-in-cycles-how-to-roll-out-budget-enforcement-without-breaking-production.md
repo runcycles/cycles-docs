@@ -58,6 +58,148 @@ The protocol's v0.1.26 admin extension previews tenant-level `observe_mode` fiel
 
 Cycles' standard budget hierarchy is `tenant → workspace → app → workflow → agent → toolset`. If you want a separate ledger for each run, map the run ID to `subjects.workflow`; putting a run ID only in `dimensions` adds attribution but does not create a budget scope.
 
+## Running shadow checks from application code
+
+Shadow mode only works if your existing code keeps running. Don't use the `dry_run` / `dryRun` option of the `@cycles` decorator, `withCycles` or the `@Cycles` annotation for it. With that option set, the wrapper sends a dry-run reservation and returns a dry-run result **instead of calling your function**, and a would-deny decision raises the client's denial exception. A production call wrapped that way stops running.
+
+Instead, send the dry-run reservation as a side call, log the response, then make the unchanged call. The check must never block or fail the request:
+
+::: code-group
+```python [Python]
+import logging
+import uuid
+
+from runcycles import (
+    Action, Amount, CyclesClient, CyclesConfig, ReservationCreateRequest, Subject, Unit,
+)
+
+logger = logging.getLogger("cycles.shadow")
+config = CyclesConfig.from_env()
+client = CyclesClient(config)
+
+# The subject the enforced wrappers will fill from the config
+SUBJECT = Subject(
+    tenant=config.tenant, workspace=config.workspace, app=config.app,
+    workflow=config.workflow, agent=config.agent, toolset=config.toolset,
+)
+
+def shadow_check(action_name: str, estimate: int) -> None:
+    """Log what enforcement would decide. Never raises."""
+    try:
+        res = client.create_reservation(ReservationCreateRequest(
+            idempotency_key=str(uuid.uuid4()),
+            subject=SUBJECT,
+            action=Action(kind="llm.completion", name=action_name),
+            estimate=Amount(unit=Unit.USD_MICROCENTS, amount=estimate),
+            dry_run=True,
+        ))
+        if res.is_success:
+            logger.info("shadow decision=%s reason=%s scopes=%s",
+                        res.get_body_attribute("decision"),
+                        res.get_body_attribute("reason_code"),
+                        res.get_body_attribute("affected_scopes"))
+        else:
+            logger.warning("shadow check failed: %s %s", res.status, res.error_message)
+    except Exception:
+        logger.exception("shadow check error")
+
+def answer(prompt: str) -> str:
+    shadow_check("openai:gpt-4o", 2_000_000)
+    return call_openai(prompt)  # unchanged
+```
+```typescript [TypeScript]
+import { CyclesClient, CyclesConfig } from "runcycles";
+
+const client = new CyclesClient(CyclesConfig.fromEnv());
+
+// The subject the enforced wrappers will fill from the config
+const cfg = client.config;
+const SUBJECT = Object.fromEntries(
+  (["tenant", "workspace", "app", "workflow", "agent", "toolset"] as const)
+    .filter((f) => cfg[f])
+    .map((f) => [f, cfg[f]]),
+);
+
+/** Log what enforcement would decide. Never throws. */
+async function shadowCheck(actionName: string, estimate: number): Promise<void> {
+  try {
+    // The client posts wire-format (snake_case) bodies verbatim
+    const res = await client.createReservation({
+      idempotency_key: crypto.randomUUID(),
+      subject: SUBJECT,
+      action: { kind: "llm.completion", name: actionName },
+      estimate: { amount: estimate, unit: "USD_MICROCENTS" },
+      dry_run: true,
+    });
+    if (res.isSuccess) {
+      console.log("shadow", res.body?.decision, res.body?.reason_code, res.body?.affected_scopes);
+    } else {
+      console.warn("shadow check failed:", res.status, res.errorMessage);
+    }
+  } catch (err) {
+    console.warn("shadow check error:", err);
+  }
+}
+
+async function answer(prompt: string) {
+  await shadowCheck("openai:gpt-4o", 2_000_000);
+  return callOpenAI(prompt); // unchanged
+}
+```
+```java [Java (Spring Boot)]
+import io.runcycles.client.java.spring.client.CyclesClient;
+import io.runcycles.client.java.spring.config.CyclesProperties;
+import io.runcycles.client.java.spring.model.*;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+@Component
+public class ShadowCheck {
+    private static final Logger log = LoggerFactory.getLogger(ShadowCheck.class);
+    private final CyclesClient cyclesClient;
+    private final CyclesProperties props;
+
+    public ShadowCheck(CyclesClient cyclesClient, CyclesProperties props) {
+        this.cyclesClient = cyclesClient;
+        this.props = props;
+    }
+
+    /** Log what enforcement would decide. Never throws. */
+    public void check(String actionName, long estimate) {
+        try {
+            CyclesResponse<Map<String, Object>> res = cyclesClient.createReservation(
+                ReservationCreateRequest.builder()
+                    .idempotencyKey(UUID.randomUUID().toString())
+                    // The subject @Cycles fills from the cycles.* properties
+                    .subject(Subject.builder()
+                        .tenant(props.getTenant()).workspace(props.getWorkspace())
+                        .app(props.getApp()).workflow(props.getWorkflow())
+                        .agent(props.getAgent()).toolset(props.getToolset())
+                        .build())
+                    .action(new Action("llm.completion", actionName, null))
+                    .estimate(new Amount(Unit.USD_MICROCENTS, estimate))
+                    .dryRun(true)
+                    .build());
+            if (res.is2xx()) {
+                Map<String, Object> body = res.getBody();
+                log.info("shadow decision={} reason={} scopes={}",
+                    body.get("decision"), body.get("reason_code"), body.get("affected_scopes"));
+            } else {
+                log.warn("shadow check failed: {} {}", res.getStatus(), res.getErrorMessage());
+            }
+        } catch (RuntimeException e) {
+            log.warn("shadow check error", e);
+        }
+    }
+}
+```
+:::
+
+Send the same subject, action and estimate the enforced call will use, or the shadow data won't predict enforcement. A scope with no budget returns `decision: DENY` with `reason_code: BUDGET_NOT_FOUND` rather than an error. Each check adds a round trip to the request; if that latency matters, run it off the request path. Log the call's actual usage next to the shadow response, because a dry run creates no reservation to commit.
+
 ## What shadow mode is not
 
 Shadow mode is not fake traffic.

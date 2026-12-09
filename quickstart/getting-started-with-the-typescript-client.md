@@ -517,10 +517,11 @@ if (response.isSuccess) {
 ```typescript
 const dryRunFunc = withCycles(
   { estimate: 500, dryRun: true },
-  async () => "This won't consume budget",
+  async () => "never returned: dryRun skips the function",
 );
 
-await dryRunFunc();
+const result = await dryRunFunc(); // the dry-run result; the function body does not run
+console.log(result);
 // Check balances — they haven't changed
 ```
 

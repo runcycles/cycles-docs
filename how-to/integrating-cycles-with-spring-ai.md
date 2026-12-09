@@ -527,23 +527,9 @@ public class AgentService {
 
 ## Production patterns
 
-### Dry-run rollout
+### Shadow rollout
 
-Start in shadow mode to measure budget impact before enforcing:
-
-```java
-@Cycles(value = "#maxTokens * 250",
-        actionKind = "llm.completion",
-        actionName = "gpt-4o",
-        dryRun = true)
-public Object shadowChat(String prompt, int maxTokens) {  // returns DryRunResult, not the chat content
-    return chatClient.prompt(prompt).call().content();
-}
-```
-
-::: warning
-When `dryRun = true`, the guarded method does **not** execute. The annotation evaluates the reservation against the budget but skips method execution and returns a framework result object. Use this to measure what budget impact would be, not for serving production traffic.
-:::
+Start in shadow mode to measure budget impact before enforcing. Don't put `dryRun = true` on the method that serves traffic: with it, the guarded method does **not** execute and the call returns a `DryRunResult` instead of the chat content. Keep the chat call unannotated during the shadow phase and send a dry-run reservation beside it with `CyclesClient`; see [Running shadow checks from application code](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code) for a Spring example. Add `@Cycles` without `dryRun` when you move to enforcement.
 
 ### Multi-tenant via SpEL
 
@@ -598,7 +584,7 @@ public class AgentOrchestrator {
 - Guard tool calls with `@Cycles` on a separate `@Service` bean, scoped with `toolset`
 - For streaming, use the programmatic `CyclesClient` instead of the annotation
 - Catch `CyclesProtocolException` to degrade to a cheaper model or queue for retry
-- Start with `dryRun = true` for shadow-mode rollouts before enforcing
+- Start with side-channel dry-run reservations (shadow mode) before enforcing; `dryRun = true` on `@Cycles` skips the method
 
 ## Next steps
 
