@@ -58,6 +58,223 @@ The protocol's v0.1.26 admin extension previews tenant-level `observe_mode` fiel
 
 Cycles' standard budget hierarchy is `tenant → workspace → app → workflow → agent → toolset`. If you want a separate ledger for each run, map the run ID to `subjects.workflow`; putting a run ID only in `dimensions` adds attribution but does not create a budget scope.
 
+## Running shadow checks from application code
+
+Shadow mode only works if your existing code keeps running. Don't use the `dry_run` / `dryRun` option of the `@cycles` decorator, `withCycles` or the `@Cycles` annotation for it. With that option set, the wrapper sends a dry-run reservation and returns a dry-run result **instead of calling your function**, and a would-deny decision raises the client's denial exception. A production call wrapped that way stops running.
+
+Instead, queue the dry-run reservation as a background side call and make the unchanged call right away; the check logs the response when it completes. The check must never block or fail the request. A queued check sees the ledger when the server evaluates it, so live reservations made while it waits can change its decision. The samples take the subject from the client configuration, so set the tenant your API key belongs to (`CYCLES_TENANT`, or `cycles.tenant` in Spring) next to the base URL and API key; with no subject field set, every check returns `400 INVALID_REQUEST`. Each check is tagged with an application call ID: log the same ID with the call's actual usage so you can join the two.
+
+::: code-group
+```python [Python]
+import logging
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+from runcycles import (
+    Action, Amount, CyclesClient, CyclesConfig, ReservationCreateRequest, Subject, Unit,
+)
+
+logger = logging.getLogger("cycles.shadow")
+_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="cycles-shadow")
+_slots = threading.BoundedSemaphore(64)  # checks queued or running at once
+
+client: CyclesClient | None
+try:
+    config = CyclesConfig.from_env()
+    client = CyclesClient(config)
+    # The subject the enforced wrappers will fill from the config
+    SUBJECT = Subject(
+        tenant=config.tenant, workspace=config.workspace, app=config.app,
+        workflow=config.workflow, agent=config.agent, toolset=config.toolset,
+    )
+except Exception:
+    logger.exception("shadow checks disabled: Cycles client not configured")
+    client = None
+
+def shadow_check(call_id: str, action_name: str, estimate: int) -> None:
+    """Log what enforcement would decide. Never raises."""
+    if client is None:
+        return
+    try:
+        res = client.create_reservation(ReservationCreateRequest(
+            idempotency_key=f"shadow-{call_id}",
+            subject=SUBJECT,
+            action=Action(kind="llm.completion", name=action_name),
+            estimate=Amount(unit=Unit.USD_MICROCENTS, amount=estimate),
+            dry_run=True,
+        ))
+        if res.is_success:
+            logger.info("shadow call_id=%s decision=%s reason=%s scopes=%s", call_id,
+                        res.get_body_attribute("decision"),
+                        res.get_body_attribute("reason_code"),
+                        res.get_body_attribute("affected_scopes"))
+        else:
+            logger.warning("shadow call_id=%s failed: %s %s", call_id, res.status, res.error_message)
+    except Exception:
+        logger.exception("shadow call_id=%s error", call_id)
+
+def submit_shadow_check(call_id: str, action_name: str, estimate: int) -> None:
+    """Queue a check in the background; skip it when too many are pending."""
+    if client is None or not _slots.acquire(blocking=False):
+        return
+    try:
+        future = _pool.submit(shadow_check, call_id, action_name, estimate)
+    except RuntimeError:  # pool shut down
+        _slots.release()
+        return
+    future.add_done_callback(lambda _: _slots.release())
+
+def answer(prompt: str) -> str:
+    call_id = str(uuid.uuid4())
+    submit_shadow_check(call_id, "openai:gpt-4o", 2_000_000)  # off the request path
+    response = call_openai(prompt)  # unchanged
+    log_usage(call_id, response.usage)  # your usage telemetry, tagged with the same ID
+    return response.choices[0].message.content
+```
+```typescript [TypeScript]
+import { CyclesClient, CyclesConfig } from "runcycles";
+
+const client: CyclesClient | undefined = (() => {
+  try {
+    return new CyclesClient(CyclesConfig.fromEnv());
+  } catch (err) {
+    console.warn("shadow checks disabled: Cycles client not configured", err);
+    return undefined;
+  }
+})();
+
+// The subject the enforced wrappers will fill from the config
+const cfg = client?.config;
+const SUBJECT = Object.fromEntries(
+  (["tenant", "workspace", "app", "workflow", "agent", "toolset"] as const)
+    .filter((f) => cfg?.[f])
+    .map((f) => [f, cfg?.[f]]),
+);
+
+/** Log what enforcement would decide. Never throws. */
+async function shadowCheck(callId: string, actionName: string, estimate: number): Promise<void> {
+  if (!client) return;
+  try {
+    // The client posts wire-format (snake_case) bodies verbatim
+    const res = await client.createReservation({
+      idempotency_key: `shadow-${callId}`,
+      subject: SUBJECT,
+      action: { kind: "llm.completion", name: actionName },
+      estimate: { amount: estimate, unit: "USD_MICROCENTS" },
+      dry_run: true,
+    });
+    if (res.isSuccess) {
+      console.log("shadow", callId, res.body?.decision, res.body?.reason_code, res.body?.affected_scopes);
+    } else {
+      console.warn("shadow check failed:", callId, res.status, res.errorMessage);
+    }
+  } catch (err) {
+    console.warn("shadow check error:", callId, err);
+  }
+}
+
+const MAX_IN_FLIGHT = 64;
+let inFlight = 0;
+
+/** Start a check without awaiting it; skip it when too many are pending. */
+function startShadowCheck(callId: string, actionName: string, estimate: number): void {
+  if (!client || inFlight >= MAX_IN_FLIGHT) return;
+  inFlight++;
+  void shadowCheck(callId, actionName, estimate).finally(() => {
+    inFlight--;
+  });
+}
+
+async function answer(prompt: string) {
+  const callId = crypto.randomUUID();
+  startShadowCheck(callId, "openai:gpt-4o", 2_000_000); // off the request path
+  const response = await callOpenAI(prompt); // unchanged
+  logUsage(callId, response.usage); // your usage telemetry, tagged with the same ID
+  return response.choices[0].message.content;
+}
+```
+```java [Java (Spring Boot)]
+import io.runcycles.client.java.spring.client.CyclesClient;
+import io.runcycles.client.java.spring.config.CyclesProperties;
+import io.runcycles.client.java.spring.model.*;
+import jakarta.annotation.PreDestroy;
+import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
+
+@Component
+public class ShadowCheck {
+    private static final Logger log = LoggerFactory.getLogger(ShadowCheck.class);
+    private final CyclesClient cyclesClient;   // null when Cycles is not configured
+    private final CyclesProperties props;
+    // Two workers, at most 256 queued checks; a full queue drops the check
+    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(
+        2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(256),
+        new ThreadPoolExecutor.DiscardPolicy());
+
+    public ShadowCheck(ObjectProvider<CyclesClient> client, ObjectProvider<CyclesProperties> props) {
+        this.cyclesClient = client.getIfAvailable();
+        this.props = props.getIfAvailable();
+    }
+
+    /**
+     * Queue a check off the request thread. Never blocks or throws.
+     * callId: a UUID, also logged with the call's actual usage.
+     */
+    public void submit(String callId, String actionName, long estimate) {
+        if (cyclesClient == null || props == null) return;
+        executor.execute(() -> check(callId, actionName, estimate));
+    }
+
+    private void check(String callId, String actionName, long estimate) {
+        try {
+            CyclesResponse<Map<String, Object>> res = cyclesClient.createReservation(
+                ReservationCreateRequest.builder()
+                    .idempotencyKey("shadow-" + callId)
+                    // The subject @Cycles fills from the cycles.* properties
+                    .subject(Subject.builder()
+                        .tenant(props.getTenant()).workspace(props.getWorkspace())
+                        .app(props.getApp()).workflow(props.getWorkflow())
+                        .agent(props.getAgent()).toolset(props.getToolset())
+                        .build())
+                    .action(new Action("llm.completion", actionName, null))
+                    .estimate(new Amount(Unit.USD_MICROCENTS, estimate))
+                    .dryRun(true)
+                    .build());
+            if (res.is2xx()) {
+                Map<String, Object> body = res.getBody();
+                log.info("shadow callId={} decision={} reason={} scopes={}",
+                    callId, body.get("decision"), body.get("reason_code"), body.get("affected_scopes"));
+            } else {
+                log.warn("shadow callId={} failed: {} {}", callId, res.getStatus(), res.getErrorMessage());
+            }
+        } catch (RuntimeException e) {
+            log.warn("shadow callId={} error", callId, e);
+        }
+    }
+
+    @PreDestroy
+    void shutdown() {
+        executor.shutdown();
+    }
+}
+```
+:::
+
+Each sample runs the check in the background with a fixed limit on pending checks and skips the check when the limit is reached, so a slow Cycles server can't delay requests or pile up work. The Python sample logs decisions at `INFO` on the `cycles.shadow` logger, and Python's default level is `WARNING`, so set that logger to `INFO` and make sure a handler writes it to your application logs. In Java, call `shadowCheck.submit(callId, "openai:gpt-4o", 2_000_000L)` before the unchanged call, with `callId = UUID.randomUUID().toString()` logged next to the call's usage (the idempotency key it builds must stay within 256 characters). With the starter on the classpath, `cycles.base-url` and `cycles.api-key` are required at startup; to run without Cycles, add `io.runcycles.client.java.spring.autoconfigure.CyclesAutoConfiguration` to `spring.autoconfigure.exclude`, and `ShadowCheck` then skips every check.
+
+Send the same subject, action and estimate the enforced call will use, or the shadow data won't predict enforcement. Keep these limits in mind when reading the results:
+
+- **Dry runs consume nothing.** Each check sees the ledger as it is now, so a run whose calls each fit but together exceed the budget never shows a `DENY`: each check returns `ALLOW`, or `ALLOW_WITH_CAPS` where the scope has caps configured, so dry runs miss denials caused by cumulative spend. Per-run or per-tenant totals of estimates and actual usage are a useful screen. Estimating which call enforcement would have denied means replaying each scope's holds in order, which needs more than the samples log: for every call, its start time, scopes, estimate and unit (recorded before the check is queued), and its end time and outcome, including failures. The replay assumes each hold settles when its call ends; a hold that outlives the call, such as one whose commit is queued for retry, makes the result an approximation.
+- **Missing budgets.** Once tenant-status checks pass (a fresh dry run for a closed tenant returns `decision: DENY` with `reason_code: TENANT_CLOSED`), if no scope in the subject's path has a budget, the dry run returns `decision: DENY` with `reason_code: BUDGET_NOT_FOUND`. A budget that exists only in another unit can return `400 UNIT_MISMATCH` instead.
+- **Actual usage.** A dry run creates no reservation to commit, so log the call's actual usage next to the shadow response.
+
 ## What shadow mode is not
 
 Shadow mode is not fake traffic.

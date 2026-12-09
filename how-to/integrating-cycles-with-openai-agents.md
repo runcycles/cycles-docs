@@ -182,7 +182,7 @@ A successful non-DENY response that omits `reservation_id` is currently logged a
 | `heartbeat_max_extensions` | `int` or `None` | `None` | Optional cap on heartbeat extensions per reservation |
 | `commit_max_attempts` | `int` | `2` | Attempts for transport, 429, and 5xx commit failures |
 | `overage_policy` | `CommitOveragePolicy` | `ALLOW_IF_AVAILABLE` | Overage policy for commits |
-| `dry_run` | `bool` | `False` | Shadow mode — no budget consumed |
+| `dry_run` | `bool` | `False` | Dry-run evaluation: no budget consumed, but a `DENY` still raises and fails the run. An LLM-call denial raises `BudgetExceededError`; for a function tool the Agents SDK re-raises it as `UserError`, with the `BudgetExceededError` as `__cause__`. Not a non-blocking shadow mode; see [shadow checks](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code) |
 
 ## Comparison with manual integration
 

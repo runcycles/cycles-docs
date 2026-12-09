@@ -527,23 +527,22 @@ public class AgentService {
 
 ## Production patterns
 
-### Dry-run rollout
+### Shadow rollout
 
-Start in shadow mode to measure budget impact before enforcing:
+Start in shadow mode to measure budget impact before enforcing. Don't put `dryRun = true` on the method that serves traffic: with it, the guarded method does **not** execute and the call returns a `DryRunResult` instead of the chat content. Keep the chat call unannotated during the shadow phase and send a dry-run reservation beside it with `CyclesClient`; see [Running shadow checks from application code](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code) for a Spring example. If you use the auto-configured Spring AI advisors, keep them off your chat clients during the shadow phase: with them on, every `ChatClient` call already makes a live reservation. Set `cycles.spring-ai.enabled=false`, or, if your application injects other starter beans such as `CyclesToolGate` (which that switch also removes), declare a no-op bean with the starter's customizer name:
 
 ```java
-@Cycles(value = "#maxTokens * 250",
-        actionKind = "llm.completion",
-        actionName = "gpt-4o",
-        dryRun = true)
-public Object shadowChat(String prompt, int maxTokens) {  // returns DryRunResult, not the chat content
-    return chatClient.prompt(prompt).call().content();
+import org.springframework.ai.chat.client.ChatClientCustomizer;
+
+@Bean
+ChatClientCustomizer cyclesChatClientCustomizer() {
+    return builder -> { };  // shadow phase: don't attach the Cycles advisors
 }
 ```
 
-::: warning
-When `dryRun = true`, the guarded method does **not** execute. The annotation evaluates the reservation against the budget but skips method execution and returns a framework result object. Use this to measure what budget impact would be, not for serving production traffic.
-:::
+Tools wrapped with `CyclesToolGate.wrap(...)` also reserve live, so register the unwrapped tool callbacks during the shadow phase. In the shadow request, use the action, unit and estimate the advisor or tool gate will send once enabled, not the sample's values, so the shadow decisions predict enforcement. The sample takes a fixed subject from `CyclesProperties`; if you register a custom `SubjectResolver`, resolve the subject with it on the request thread and pass that subject to the queued check, or the check evaluates a different scope path than the advisor will.
+
+At cutover, remove the override (or the switch) to attach the advisors and wrap the tools again, or, for non-streaming calls, add `@Cycles` without `dryRun` (it doesn't use the Spring AI `SubjectResolver`, so give it the same subject through annotation attributes or [`CyclesFieldResolver`](/how-to/custom-field-resolvers-in-cycles) beans), but not both on the same call, or each call reserves twice. For `.stream()` calls, restore `CyclesBudgetStreamAdvisor`, which reserves per subscription and settles when the stream ends; `@Cycles` on a method returning a `Flux` commits when the method returns the publisher, not when the stream completes.
 
 ### Multi-tenant via SpEL
 
@@ -598,7 +597,7 @@ public class AgentOrchestrator {
 - Guard tool calls with `@Cycles` on a separate `@Service` bean, scoped with `toolset`
 - For streaming, use the programmatic `CyclesClient` instead of the annotation
 - Catch `CyclesProtocolException` to degrade to a cheaper model or queue for retry
-- Start with `dryRun = true` for shadow-mode rollouts before enforcing
+- Start with side-channel dry-run reservations (shadow mode) before enforcing; `dryRun = true` on `@Cycles` skips the method
 
 ## Next steps
 

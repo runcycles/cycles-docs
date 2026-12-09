@@ -74,7 +74,7 @@ Both dry run and the decide endpoint (`POST /v1/decide`) evaluate budget without
 ### Response completeness
 
 - **decide** returns decision, caps, reason_code, retry_after_ms, and affected_scopes
-- **dry_run** returns everything a real reservation would (except reservation_id and expires_at_ms), including balance snapshots
+- **dry_run** returns the decision and `affected_scopes` (always), `caps` (only on `ALLOW_WITH_CAPS`) and, on `DENY`, usually a `reason_code`; `balances` may be included. It never includes `reservation_id`, `expires_at_ms` or `remaining_ttl_ms`
 
 ### Budget denial semantics
 
@@ -122,7 +122,7 @@ Once confidence is high, switch all action classes to live enforcement.
 
 ## Dry run in client code
 
-The decorator/annotation supports dry run. When enabled, the client evaluates the reservation without holding budget. The decorated function does not execute — a `DryRunResult` is returned instead (Python) or the decision is logged for monitoring (Java). This allows teams to observe what would have happened under enforcement without affecting runtime behavior.
+The decorator/annotation supports dry run. When enabled, the client sends the reservation with `dry_run: true` and the decorated function does **not** execute: the Python decorator, TypeScript `withCycles` and Java `@Cycles` return a dry-run result (decision, caps, affected scopes, balances) instead of the function's result, and a `DENY` decision raises the client's denial exception. Use it to probe a policy from a test or a dedicated endpoint, not on a call that serves production traffic. For shadow mode in production, see [Running shadow checks from application code](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code).
 
 ::: code-group
 ```python [Python]
@@ -134,7 +134,7 @@ def summarize(text: str) -> str:
 ```
 ```java [Java (Spring Boot)]
 @Cycles(value = "1000", dryRun = true)
-public String summarize(String text) {
+public Object summarize(String text) {  // returns a DryRunResult
     return chatModel.call(text);
 }
 ```

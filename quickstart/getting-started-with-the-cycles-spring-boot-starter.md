@@ -102,7 +102,7 @@ The demo app includes working examples for every major feature area:
 - Per-annotation budget scope targeting (`workspace`/`app` override) — `POST /api/demo/annotation/budget-targeting`
 - `overagePolicy=ALLOW_WITH_OVERDRAFT` — `POST /api/demo/annotation/overdraft`
 - Custom `ttlMs` and `gracePeriodMs` — `POST /api/demo/annotation/custom-ttl`
-- `dryRun=true` (shadow-mode evaluation) — `POST /api/demo/annotation/dry-run`
+- `dryRun=true` (evaluation only; the method does not run) — `POST /api/demo/annotation/dry-run`
 
 **Programmatic CyclesClient (`/api/demo/client/*`)**
 - Full reserve → commit lifecycle — `POST /api/demo/client/reserve-commit`
@@ -385,13 +385,13 @@ Default TTL is 60 seconds. When the server returns `remaining_ttl_ms`, the start
 
 Options: `ALLOW_IF_AVAILABLE` (default), `REJECT`, `ALLOW_WITH_OVERDRAFT`.
 
-### Dry run (shadow mode)
+### Dry run
 
 ```java
 @Cycles(value = "1000", dryRun = true)
 ```
 
-Evaluates the reservation without actually holding budget. The guarded method does **not** execute — instead, the call returns a `DryRunResult` with the full evaluation data: decision, caps, affected scopes, scope path, reserved amount, balances, reason code, and retry hint. A dry-run `DENY` throws `CyclesProtocolException`, just like a real denial. Because the return value is a `DryRunResult` rather than the method's normal result, declare dry-run methods with an `Object` return type. Useful for shadow-mode rollouts where you want to measure budget impact without affecting production behavior.
+Evaluates the reservation without actually holding budget. The guarded method does **not** execute — instead, the call returns a `DryRunResult` with the full evaluation data: decision, caps, affected scopes, scope path, reserved amount, balances, reason code, and retry hint. A dry-run `DENY` throws `CyclesProtocolException`, just like a real denial. Because the return value is a `DryRunResult` rather than the method's normal result, declare dry-run methods with an `Object` return type. Use it to probe a policy from a test or a dedicated endpoint. For shadow mode in production, keep `@Cycles` off the method that serves traffic until cutover (removing only `dryRun` turns on live enforcement) and send a side-channel dry-run reservation; see [Running shadow checks from application code](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code).
 
 ### Custom dimensions
 

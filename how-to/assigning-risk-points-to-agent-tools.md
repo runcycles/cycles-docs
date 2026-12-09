@@ -170,8 +170,9 @@ If a scored tool also incurs provider cost, such as launching billed infrastruct
 Before enforcing, run with [`dry_run: true`](/protocol/dry-run-shadow-mode-evaluation-in-cycles) long enough to cover representative traffic:
 
 1. Create the RISK_POINTS budget via admin API
-2. Set reservations to dry-run mode
+2. Send a dry-run reservation beside each tool call, as in [Running shadow checks from application code](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code). Don't set `dry_run` on the `@cycles` / `withCycles` / `@Cycles` wrapper itself: the wrapped tool would stop running.
 3. Have the application log every dry-run result and actual outcome, then review the hypothetical denial rate by workflow and action class. The current server emits `reservation.denied` for denied evaluations, but that is not a complete shadow dataset.
+   - Dry runs consume nothing, so a run's later tool calls are checked against an untouched ledger. Per-run totals of the estimates are a useful screen; to estimate which tool call enforcement would have denied, log each call's start and end time, estimate and outcome, and replay in order every call that draws on each budgeted scope: the run budget and any shared ancestor, such as the tenant, whose budget other runs' holds also count against. The replay assumes each hold settles when its call ends; a hold that outlives the call, such as one whose commit is queued for retry, makes the result an approximation.
    - A high rate can indicate scores or budgets are too tight, incomplete scoping, or genuinely abnormal traffic.
    - A low rate does not prove that the policy is effective; exercise known denial cases separately.
 4. Adjust individual tool scores or the run budget based on the data

@@ -99,7 +99,7 @@ The `@Cycles` annotation controls reservation behavior per-method. These are sep
 | `ttlMs` | `long` | `60000` | Reservation TTL in milliseconds (1,000–86,400,000). |
 | `gracePeriodMs` | `long` | `-1` | Grace period after TTL expiry in milliseconds. When `-1`, the server applies its default (5000ms). Valid range: 0–60,000. |
 | `overagePolicy` | `String` | `"ALLOW_IF_AVAILABLE"` | `"REJECT"`, `"ALLOW_IF_AVAILABLE"`, or `"ALLOW_WITH_OVERDRAFT"`. |
-| `dryRun` | `boolean` | `false` | Shadow-mode evaluation. If `true`, server evaluates without persisting; guarded method does NOT execute. |
+| `dryRun` | `boolean` | `false` | Evaluation only. If `true`, server evaluates without persisting; guarded method does NOT execute (returns a `DryRunResult`; a `DENY` throws). Not for shadow mode on production calls; see [Running shadow checks from application code](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code). |
 | `useEstimateIfActualNotProvided` | `boolean` | `true` | When `true` and `actual` is blank, use the estimate as actual at commit time. |
 | `tenant` | `String` | `""` | Subject tenant override (takes precedence over config and resolver). |
 | `workspace` | `String` | `""` | Subject workspace override. |

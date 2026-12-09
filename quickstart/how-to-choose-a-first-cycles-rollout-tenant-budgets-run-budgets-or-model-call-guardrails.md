@@ -381,7 +381,7 @@ No matter which first rollout you choose, shadow mode is often the safest way to
 
 That means:
 
-- send reservation requests with `dry_run: true`
+- send `dry_run: true` reservation requests beside the unchanged calls ([example](/how-to/shadow-mode-in-cycles-how-to-roll-out-budget-enforcement-without-breaking-production#running-shadow-checks-from-application-code)), not through a wrapper's `dry_run` option, which skips the wrapped call
 - log would-allow and would-deny responses in the application
 - compare estimates with actuals from application telemetry because dry runs cannot be committed
 - tune thresholds before hard enforcement

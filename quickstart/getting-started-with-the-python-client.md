@@ -376,11 +376,14 @@ print(response.body)
 **3. Try a dry run**
 
 ```python
-@cycles(estimate=500, dry_run=True)
-def dry_run_func() -> str:
-    return "This won't consume budget"
+from runcycles import DryRunResult
 
-dry_run_func()
+@cycles(estimate=500, dry_run=True)
+def dry_run_probe() -> DryRunResult:
+    raise AssertionError("never runs: dry_run returns a DryRunResult instead")
+
+probe = dry_run_probe()
+print(probe.decision)
 # Check balances — they haven't changed
 ```
 
