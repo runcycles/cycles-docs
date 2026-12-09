@@ -109,7 +109,7 @@ Most production systems use different policies for different action classes:
 The overage policy resolves in this order (most specific wins):
 
 1. **Request-level** `overage_policy` field — per-call override on the reservation or event
-2. **Budget ledger-level** `commit_overage_policy` — from the deepest budget among the request's scopes, in its unit, that sets one (applied from `cycles-server` v0.1.25.64)
+2. **Budget ledger-level** `commit_overage_policy` — from the deepest budget in the request's unit that sets one (applied from `cycles-server` v0.1.25.64)
 3. **Tenant default** `default_commit_overage_policy` — set via Admin API
 
 If none of these is set, the server falls back to `ALLOW_IF_AVAILABLE`. A governance policy's `commit_overage_policy` is stored but not applied yet. See [Resolution order](/protocol/commit-overage-policies-in-cycles-reject-allow-if-available-and-allow-with-overdraft#resolution-order).

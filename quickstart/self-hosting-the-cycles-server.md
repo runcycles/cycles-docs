@@ -54,7 +54,7 @@ curl -H "X-Admin-API-Key: $ADMIN_API_KEY" http://localhost:7878/actuator/health
 ```
  `.env` holds secrets: keep it out of version control (the `cycles-server` repository doesn't ignore it).
 
-This pulls the runtime image pinned in `docker-compose.prod.yml` (`ghcr.io/runcycles/cycles-server:0.1.25.62` at the time of writing) and starts it with Redis. The prod compose file requires `REDIS_PASSWORD` and `ADMIN_API_KEY` to be set and fails fast if either is missing.
+This pulls the runtime image pinned in `docker-compose.prod.yml` (`ghcr.io/runcycles/cycles-server:0.1.25.64` at the time of writing) and starts it with Redis. The prod compose file requires `REDIS_PASSWORD` and `ADMIN_API_KEY` to be set and fails fast if either is missing.
 
 ::: tip Pinning versions
 `docker-compose.prod.yml` pins a specific version tag so deployments are reproducible. To upgrade, update the existing pin to the new tag and re-run `docker compose -f docker-compose.prod.yml up -d`. Check [GitHub releases](https://github.com/runcycles/cycles-server/releases) for the current stable version.

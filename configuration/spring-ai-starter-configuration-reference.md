@@ -52,7 +52,7 @@ Wrapping the same call with both the Spring AI advisor and `@Cycles` creates two
 | `cycles.spring-ai.action-name` | String | `spring-ai-chat` | `action.name` recorded on chat reservations. |
 | `cycles.spring-ai.tool-action-kind` | String | `tool.call` | `action.kind` used by `CyclesToolCallback`-wrapped tools. |
 | `cycles.spring-ai.tool-action-name-prefix` | String | `spring-ai-tool:` | Prefix joined with the wrapped tool name, such as `spring-ai-tool:get_weather`. |
-| `cycles.spring-ai.fail-open` | Boolean | `false` | When `true`, reservation or commit transport/HTTP failures are logged and the model call proceeds. Budget denials always throw `CyclesBudgetDeniedException` (for live `409` denials, from 0.4.1). |
+| `cycles.spring-ai.fail-open` | Boolean | `false` | When `true`, reservation transport/HTTP failures are logged and the model call proceeds, and a rejected commit is logged instead of thrown. Budget denials always throw `CyclesBudgetDeniedException` (for live `409` denials, from 0.4.1). |
 | `cycles.spring-ai.input-cost-per-token` | Long | `0` | Cost per prompt token in `estimate-unit`. Must be non-negative. Used for actual-cost commits when the provider returns token breakdowns. |
 | `cycles.spring-ai.output-cost-per-token` | Long | `0` | Cost per completion token in `estimate-unit`. Must be non-negative. Used for actual-cost commits when the provider returns token breakdowns. |
 | `cycles.spring-ai.estimate-from-prompt` | Boolean | `false` | Derives the reservation from estimated prompt tokens when at least one token rate is positive. Falls back to `default-estimate` when derivation is unavailable or returns zero. |
@@ -143,7 +143,10 @@ cycles:
 | Budget denial: a live `409` (`BUDGET_EXCEEDED`, `BUDGET_FROZEN`, `BUDGET_CLOSED`, `OVERDRAFT_LIMIT_EXCEEDED`, `DEBT_OUTSTANDING`, `TENANT_CLOSED`, or an unknown code) or a `DENY` decision | Throws `CyclesBudgetDeniedException` | Throws `CyclesBudgetDeniedException` |
 | Reservation transport or other non-2xx failure, including `409 IDEMPOTENCY_MISMATCH` | Fails the call | Logs and calls the model without a reservation |
 | Malformed successful reservation response | Fails the call | Logs and calls the model without a reservation |
-| Commit transport or non-2xx failure | Fails after model execution | Logs and returns the model result |
+| Commit transport failure, `429`, `5xx` or `401`/`403` | Queues the commit for durable retry and returns the model result | Same |
+| Commit finds the reservation expired (`410` / `RESERVATION_EXPIRED`) | Records the spend with `POST /v1/events` (`overage_policy=ALLOW_IF_AVAILABLE`) and returns the model result | Same |
+| Commit finds the reservation already finalized, or an idempotency mismatch | Logs and returns the model result | Same |
+| Commit rejected with any other `4xx` | Releases the reservation, then throws `IllegalStateException` after model execution | Releases the reservation, logs and returns the model result |
 | Model call failure | Releases the reservation best-effort, then propagates the model error | Same |
 | Stream error or cancellation | Releases the reservation best-effort | Same |
 
