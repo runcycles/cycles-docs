@@ -38,10 +38,14 @@ The fastest way to get the Cycles server running. No Java or Maven required:
 
 ```bash
 cd cycles-server
-export REDIS_PASSWORD=$(openssl rand -base64 24)
-export ADMIN_API_KEY=$(openssl rand -base64 24)
+# Generate each secret once into .env; Compose loads it on every run
+touch .env
+grep -q '^REDIS_PASSWORD=' .env || echo "REDIS_PASSWORD=$(openssl rand -hex 24)" >> .env
+grep -q '^ADMIN_API_KEY=' .env || echo "ADMIN_API_KEY=$(openssl rand -hex 24)" >> .env
 docker compose -f docker-compose.prod.yml up -d
 ```
+
+Rerunning the block keeps the existing values, so upgrades reuse the same credentials. `.env` holds secrets: keep it private and out of version control (the `cycles-server` repository doesn't ignore it). A variable exported in your shell overrides the `.env` value.
 
 This pulls the runtime image pinned in `docker-compose.prod.yml` (`ghcr.io/runcycles/cycles-server:0.1.25.62` at the time of writing) and starts it with Redis. The prod compose file requires `REDIS_PASSWORD` and `ADMIN_API_KEY` to be set and fails fast if either is missing.
 
@@ -64,23 +68,18 @@ This uses `docker-compose.yml` which builds from source via the multi-stage Dock
 
 To run the Cycles Server, Admin Server and Events Service together, use one of the full-stack compose files in `cycles-server`.
 
-**GHCR images.** `docker-compose.full-stack.prod.yml` requires three secrets and fails fast if any is missing. Generate them once and store them, for example in a secrets manager or a `.env` file next to the compose file that you keep out of version control:
-
-```bash
-openssl rand -base64 24   # REDIS_PASSWORD
-openssl rand -base64 24   # ADMIN_API_KEY
-openssl rand -base64 32   # WEBHOOK_SECRET_ENCRYPTION_KEY
-```
-
-Load the same stored values on every deployment. The admin server encrypts webhook signing secrets with `WEBHOOK_SECRET_ENCRYPTION_KEY` before storing them in Redis, and the Events Service decrypts them with the same key. A new key on a redeploy leaves the services healthy, but signed webhook deliveries fail.
+**GHCR images.** `docker-compose.full-stack.prod.yml` requires three secrets and fails fast if any is missing. This block adds any that are missing to the same `.env` file and keeps existing values:
 
 ```bash
 cd cycles-server
-export REDIS_PASSWORD=<stored value>
-export ADMIN_API_KEY=<stored value>
-export WEBHOOK_SECRET_ENCRYPTION_KEY=<stored value>
+touch .env
+grep -q '^REDIS_PASSWORD=' .env || echo "REDIS_PASSWORD=$(openssl rand -hex 24)" >> .env
+grep -q '^ADMIN_API_KEY=' .env || echo "ADMIN_API_KEY=$(openssl rand -hex 24)" >> .env
+grep -q '^WEBHOOK_SECRET_ENCRYPTION_KEY=' .env || echo "WEBHOOK_SECRET_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
 docker compose -f docker-compose.full-stack.prod.yml up -d
 ```
+
+Keep `WEBHOOK_SECRET_ENCRYPTION_KEY` stable across deployments. The admin server encrypts webhook signing secrets with it before storing them in Redis, and the Events Service decrypts them with the same key. A new key on a redeploy leaves the services healthy, but signed webhook deliveries fail.
 
 **Build from source.** `docker-compose.full-stack.yml` builds all three services, so clone `cycles-server-admin` and `cycles-server-events` next to `cycles-server` as sibling directories. It is for local development: with no `WEBHOOK_SECRET_ENCRYPTION_KEY` set, the admin and events services store webhook secrets in plaintext.
 
