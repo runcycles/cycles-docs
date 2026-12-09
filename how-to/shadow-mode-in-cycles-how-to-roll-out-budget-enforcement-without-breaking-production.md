@@ -62,7 +62,7 @@ Cycles' standard budget hierarchy is `tenant → workspace → app → workflow 
 
 Shadow mode only works if your existing code keeps running. Don't use the `dry_run` / `dryRun` option of the `@cycles` decorator, `withCycles` or the `@Cycles` annotation for it. With that option set, the wrapper sends a dry-run reservation and returns a dry-run result **instead of calling your function**, and a would-deny decision raises the client's denial exception. A production call wrapped that way stops running.
 
-Instead, send the dry-run reservation as a side call, log the response, then make the unchanged call. The check must never block or fail the request:
+Instead, send the dry-run reservation as a side call, log the response, then make the unchanged call. The check must never block or fail the request. The samples take the subject from the client configuration, so set the tenant your API key belongs to (`CYCLES_TENANT`, or `cycles.tenant` in Spring) next to the base URL and API key; with no subject field set, every check returns `400 INVALID_REQUEST`. Each check is tagged with an application call ID: log the same ID with the call's actual usage so you can join the two.
 
 ::: code-group
 ```python [Python]
@@ -92,41 +92,42 @@ except Exception:
     logger.exception("shadow checks disabled: Cycles client not configured")
     client = None
 
-def shadow_check(action_name: str, estimate: int) -> None:
+def shadow_check(call_id: str, action_name: str, estimate: int) -> None:
     """Log what enforcement would decide. Never raises."""
     if client is None:
         return
     try:
         res = client.create_reservation(ReservationCreateRequest(
-            idempotency_key=str(uuid.uuid4()),
+            idempotency_key=f"shadow-{call_id}",
             subject=SUBJECT,
             action=Action(kind="llm.completion", name=action_name),
             estimate=Amount(unit=Unit.USD_MICROCENTS, amount=estimate),
             dry_run=True,
         ))
         if res.is_success:
-            logger.info("shadow decision=%s reason=%s scopes=%s",
+            logger.info("shadow call_id=%s decision=%s reason=%s scopes=%s", call_id,
                         res.get_body_attribute("decision"),
                         res.get_body_attribute("reason_code"),
                         res.get_body_attribute("affected_scopes"))
         else:
-            logger.warning("shadow check failed: %s %s", res.status, res.error_message)
+            logger.warning("shadow call_id=%s failed: %s %s", call_id, res.status, res.error_message)
     except Exception:
-        logger.exception("shadow check error")
+        logger.exception("shadow call_id=%s error", call_id)
 
-def submit_shadow_check(action_name: str, estimate: int) -> None:
+def submit_shadow_check(call_id: str, action_name: str, estimate: int) -> None:
     """Queue a check in the background; skip it when too many are pending."""
     if client is None or not _slots.acquire(blocking=False):
         return
     try:
-        future = _pool.submit(shadow_check, action_name, estimate)
+        future = _pool.submit(shadow_check, call_id, action_name, estimate)
     except RuntimeError:  # pool shut down
         _slots.release()
         return
     future.add_done_callback(lambda _: _slots.release())
 
 def answer(prompt: str) -> str:
-    submit_shadow_check("openai:gpt-4o", 2_000_000)  # off the request path
+    call_id = str(uuid.uuid4())  # also log it with the call's actual usage
+    submit_shadow_check(call_id, "openai:gpt-4o", 2_000_000)  # off the request path
     return call_openai(prompt)  # unchanged
 ```
 ```typescript [TypeScript]
@@ -150,24 +151,24 @@ const SUBJECT = Object.fromEntries(
 );
 
 /** Log what enforcement would decide. Never throws. */
-async function shadowCheck(actionName: string, estimate: number): Promise<void> {
+async function shadowCheck(callId: string, actionName: string, estimate: number): Promise<void> {
   if (!client) return;
   try {
     // The client posts wire-format (snake_case) bodies verbatim
     const res = await client.createReservation({
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: `shadow-${callId}`,
       subject: SUBJECT,
       action: { kind: "llm.completion", name: actionName },
       estimate: { amount: estimate, unit: "USD_MICROCENTS" },
       dry_run: true,
     });
     if (res.isSuccess) {
-      console.log("shadow", res.body?.decision, res.body?.reason_code, res.body?.affected_scopes);
+      console.log("shadow", callId, res.body?.decision, res.body?.reason_code, res.body?.affected_scopes);
     } else {
-      console.warn("shadow check failed:", res.status, res.errorMessage);
+      console.warn("shadow check failed:", callId, res.status, res.errorMessage);
     }
   } catch (err) {
-    console.warn("shadow check error:", err);
+    console.warn("shadow check error:", callId, err);
   }
 }
 
@@ -175,16 +176,17 @@ const MAX_IN_FLIGHT = 64;
 let inFlight = 0;
 
 /** Start a check without awaiting it; skip it when too many are pending. */
-function startShadowCheck(actionName: string, estimate: number): void {
+function startShadowCheck(callId: string, actionName: string, estimate: number): void {
   if (!client || inFlight >= MAX_IN_FLIGHT) return;
   inFlight++;
-  void shadowCheck(actionName, estimate).finally(() => {
+  void shadowCheck(callId, actionName, estimate).finally(() => {
     inFlight--;
   });
 }
 
 async function answer(prompt: string) {
-  startShadowCheck("openai:gpt-4o", 2_000_000); // off the request path
+  const callId = crypto.randomUUID(); // also log it with the call's actual usage
+  startShadowCheck(callId, "openai:gpt-4o", 2_000_000); // off the request path
   return callOpenAI(prompt); // unchanged
 }
 ```
@@ -194,7 +196,6 @@ import io.runcycles.client.java.spring.config.CyclesProperties;
 import io.runcycles.client.java.spring.model.*;
 import jakarta.annotation.PreDestroy;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -219,16 +220,16 @@ public class ShadowCheck {
     }
 
     /** Queue a check off the request thread. Never blocks or throws. */
-    public void submit(String actionName, long estimate) {
+    public void submit(String callId, String actionName, long estimate) {
         if (cyclesClient == null || props == null) return;
-        executor.execute(() -> check(actionName, estimate));
+        executor.execute(() -> check(callId, actionName, estimate));
     }
 
-    private void check(String actionName, long estimate) {
+    private void check(String callId, String actionName, long estimate) {
         try {
             CyclesResponse<Map<String, Object>> res = cyclesClient.createReservation(
                 ReservationCreateRequest.builder()
-                    .idempotencyKey(UUID.randomUUID().toString())
+                    .idempotencyKey("shadow-" + callId)
                     // The subject @Cycles fills from the cycles.* properties
                     .subject(Subject.builder()
                         .tenant(props.getTenant()).workspace(props.getWorkspace())
@@ -241,13 +242,13 @@ public class ShadowCheck {
                     .build());
             if (res.is2xx()) {
                 Map<String, Object> body = res.getBody();
-                log.info("shadow decision={} reason={} scopes={}",
-                    body.get("decision"), body.get("reason_code"), body.get("affected_scopes"));
+                log.info("shadow callId={} decision={} reason={} scopes={}",
+                    callId, body.get("decision"), body.get("reason_code"), body.get("affected_scopes"));
             } else {
-                log.warn("shadow check failed: {} {}", res.getStatus(), res.getErrorMessage());
+                log.warn("shadow callId={} failed: {} {}", callId, res.getStatus(), res.getErrorMessage());
             }
         } catch (RuntimeException e) {
-            log.warn("shadow check error", e);
+            log.warn("shadow callId={} error", callId, e);
         }
     }
 
@@ -259,7 +260,7 @@ public class ShadowCheck {
 ```
 :::
 
-Each sample runs the check in the background with a fixed limit on pending checks and skips the check when the limit is reached, so a slow Cycles server can't delay requests or pile up work. In Java, call `shadowCheck.submit("openai:gpt-4o", 2_000_000L)` before the unchanged call. With the starter on the classpath, `cycles.base-url` and `cycles.api-key` are required at startup; to run without Cycles, add `io.runcycles.client.java.spring.autoconfigure.CyclesAutoConfiguration` to `spring.autoconfigure.exclude`, and `ShadowCheck` then skips every check.
+Each sample runs the check in the background with a fixed limit on pending checks and skips the check when the limit is reached, so a slow Cycles server can't delay requests or pile up work. In Java, call `shadowCheck.submit(callId, "openai:gpt-4o", 2_000_000L)` before the unchanged call. With the starter on the classpath, `cycles.base-url` and `cycles.api-key` are required at startup; to run without Cycles, add `io.runcycles.client.java.spring.autoconfigure.CyclesAutoConfiguration` to `spring.autoconfigure.exclude`, and `ShadowCheck` then skips every check.
 
 Send the same subject, action and estimate the enforced call will use, or the shadow data won't predict enforcement. Keep these limits in mind when reading the results:
 
