@@ -55,7 +55,7 @@ When a reservation or event is created, the server resolves the overage policy i
 
 A reservation's policy is fixed when it is created and governs its commit. Governance policies can store a `commit_overage_policy`, but the runtime does not apply it yet.
 
-This means tenant administrators can set an org-wide default (e.g. `REJECT`), budgets can override it for their scope, and individual requests can still override both. Runtime releases before v0.1.25.64 skipped the budget level. A client that needs a specific policy must send it: the fallback event that the Python, TypeScript, Rust and Spring Boot starter clients send after an expired commit omits the policy, so it inherits too. The Spring AI starter (0.4.1+) sends `ALLOW_IF_AVAILABLE` on it.
+This means tenant administrators can set an org-wide default (e.g. `REJECT`), budgets can override it for their scope, and individual requests can still override both. Runtime releases before v0.1.25.64 skipped the budget level. A client that needs a specific policy must send it. After an expired commit, Python 0.5.4+, TypeScript 0.4.4+, Rust 0.3.4+, the Spring Boot starter 0.3.4+ and the Spring AI starter 0.4.1+ send their fallback event with `ALLOW_IF_AVAILABLE`. The releases that introduced the fallback event (Python 0.5.0–0.5.3, TypeScript 0.4.0–0.4.3, Rust and Spring Boot starter 0.3.0–0.3.3, Spring AI starter 0.4.0) omit the policy, so their fallback event inherits it, and an event they already journaled is replayed as stored after an upgrade.
 
 ### Step 0: the commit must be valid
 

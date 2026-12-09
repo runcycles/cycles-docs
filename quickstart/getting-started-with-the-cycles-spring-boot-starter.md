@@ -215,11 +215,11 @@ Add the starter to your project:
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-client-java-spring</artifactId>
-    <version>0.3.3</version>
+    <version>0.3.4</version>
 </dependency>
 ```
 ```groovy [Gradle]
-implementation 'io.runcycles:cycles-client-java-spring:0.3.3'
+implementation 'io.runcycles:cycles-client-java-spring:0.3.4'
 ```
 :::
 

@@ -88,7 +88,7 @@ The official Python, TypeScript, Spring Boot, and Rust lifecycle helpers durably
 | Journal write or permission failure | The synchronous settlement may still succeed, but restart recovery is not guaranteed for a record that could not be persisted. |
 | Quarantined record | A malformed or unsupported journal record was isolated; other records continue replaying, but this one needs investigation. |
 | Retry exhaustion or retained authentication failure | Actual usage is known and safely retained, but the ledger has not converged yet. |
-| Expired-commit event fallback failure | The reservation can no longer be committed; the durable event settlement is still pending. |
+| Expired-commit event fallback failure | The reservation can no longer be committed. After a transient failure the event is retried and settlement is still pending. After a recognized rejection, such as `409 BUDGET_FROZEN`, the SDK logs the failure and drops the record. The spend is usually not recorded, but an earlier attempt may have applied with its response lost, so check the ledger for the event before recording a compensating debit. Rust 0.3.2 to 0.3.4 drop any terminally rejected record during startup or flush replay without logging it (0.3.5 logs an `ERROR`); on those versions, also alert on runtime `4xx` responses to `POST /v1/events`, such as `409 BUDGET_FROZEN`, `400 UNIT_MISMATCH` or `404 NOT_FOUND`. |
 | Heartbeat stop disposition | The guarded operation continues, but its lease may expire before final settlement. |
 | Oldest pending record age and pending count | Sustained growth indicates a server, credential, filesystem, or replay-worker problem. |
 

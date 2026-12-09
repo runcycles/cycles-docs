@@ -52,7 +52,7 @@ services:
       timeout: 3s
       retries: 5
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.59
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.60
     ports: ["7979:7979"]
     environment:
       REDIS_HOST: redis
@@ -222,7 +222,7 @@ services:
       retries: 5
 
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.59
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.60
     ports:
       - "7979:7979"
     environment:
@@ -287,7 +287,7 @@ docker compose up -d
 ```
 
 ::: tip Version pinning
-The examples above pin the current compatible images: admin `0.1.25.59`, server `0.1.25.64`, and events `0.1.25.34`. Check the [current version matrix](/changelog#current-versions) before deploying. Admin, runtime, and events ship on independent release cadences, but some releases must be upgraded together; check the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix) before changing one pin.
+The examples above pin the current compatible images: admin `0.1.25.60`, server `0.1.25.64`, and events `0.1.25.34`. Check the [current version matrix](/changelog#current-versions) before deploying. Admin, runtime, and events ship on independent release cadences, but some releases must be upgraded together; check the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix) before changing one pin.
 :::
 
 Verify all services are healthy:
@@ -549,7 +549,7 @@ Add the dependency:
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-client-java-spring</artifactId>
-    <version>0.3.3</version>
+    <version>0.3.4</version>
 </dependency>
 ```
 
