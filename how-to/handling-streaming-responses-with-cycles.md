@@ -97,7 +97,12 @@ def stream_with_budget(prompt: str, max_tokens: int = 1024) -> str:
     # 1. Reserve worst-case budget
     res = client.create_reservation(ReservationCreateRequest(
         idempotency_key=key,
-        subject=Subject(tenant=config.tenant, agent="streaming-agent"),
+        # Same subject stream_reservation would use, with the agent set
+        subject=Subject(
+            tenant=config.tenant, workspace=config.workspace, app=config.app,
+            workflow=config.workflow, toolset=config.toolset,
+            agent="streaming-agent",
+        ),
         action=Action(kind="llm.completion", name="gpt-4o"),
         estimate=Amount(unit=Unit.USD_MICROCENTS,
                         amount=max_tokens * 1_000),  # worst case

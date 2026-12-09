@@ -28,7 +28,7 @@ This guide shows Python and TypeScript. For Spring Boot, equivalent patterns use
 
 Start by deploying the Cycles stack and using the **decide endpoint** as a side-channel to observe what budget decisions would be made without blocking any calls.
 
-The samples read the connection settings from the environment. `CYCLES_TENANT` must be the tenant your API key belongs to: the decide request uses it as the subject. The client returns HTTP errors as a response instead of raising, so check for success before logging the decision; otherwise a missing tenant or a rejected key looks like an empty decision.
+The samples read the connection settings from the environment. `CYCLES_TENANT` must be the tenant your API key belongs to: the decide request sends it in the subject. To predict what enforcement will do, the samples send every subject field set in the config (`CYCLES_WORKSPACE`, `CYCLES_APP` and so on), which is the subject the Stage 2 wrappers reserve against; use the estimate the wrapped call will reserve, too. The client returns HTTP errors as a response instead of raising, so check for success before logging the decision; otherwise a missing tenant or a rejected key looks like an empty decision.
 
 ```bash
 export CYCLES_BASE_URL="http://localhost:7878"
@@ -53,12 +53,19 @@ config = CyclesConfig.from_env()
 client = CyclesClient(config)
 set_default_client(client)  # used by @cycles in Stage 2
 
+# The subject @cycles fills from the config: every subject field that is set
+SUBJECT = {
+    f: getattr(config, f)
+    for f in ("tenant", "workspace", "app", "workflow", "agent", "toolset")
+    if getattr(config, f)
+}
+
 def existing_chat_function(prompt: str) -> str:
     # Observe: check what Cycles would decide, but don't block
     try:
         decision = client.decide({
             "idempotency_key": str(uuid.uuid4()),
-            "subject": {"tenant": config.tenant},
+            "subject": SUBJECT,
             "action": {"kind": "llm.completion", "name": "openai:gpt-4o"},
             "estimate": {"amount": 2000000, "unit": "USD_MICROCENTS"},
         })
@@ -78,13 +85,21 @@ import { CyclesClient, CyclesConfig, setDefaultClient } from "runcycles";
 const client = new CyclesClient(CyclesConfig.fromEnv());
 setDefaultClient(client); // used by withCycles in Stage 2
 
+// The subject withCycles fills from the config: every subject field that is set
+const cfg = client.config;
+const SUBJECT = Object.fromEntries(
+  (["tenant", "workspace", "app", "workflow", "agent", "toolset"] as const)
+    .filter((f) => cfg[f])
+    .map((f) => [f, cfg[f]]),
+);
+
 async function existingChatFunction(prompt: string) {
   // Observe: check what Cycles would decide, but don't block
   try {
     // The client posts wire-format (snake_case) bodies verbatim
     const decision = await client.decide({
       idempotency_key: crypto.randomUUID(),
-      subject: { tenant: client.config.tenant! },
+      subject: SUBJECT,
       action: { kind: "llm.completion", name: "openai:gpt-4o" },
       estimate: { amount: 2000000, unit: "USD_MICROCENTS" },
     });

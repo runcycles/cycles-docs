@@ -189,7 +189,7 @@ const config = new CyclesConfig({
 
 **Symptom:** A guarded call fails before anything reaches the server, with `ValueError` (Python) or `Error` (TypeScript): `Subject must have at least one standard field (tenant, workspace, app, workflow, agent, or toolset)`.
 
-**Cause:** The call sets no subject field, so the client fills the subject from its config, and the config has none either. `CyclesConfig.from_env()` / `CyclesConfig.fromEnv()` read the tenant from `CYCLES_TENANT`; if that variable is unset, the subject is empty.
+**Cause:** The call sets no subject field, so the client fills the subject from its config, and the config has none either. `CyclesConfig.from_env()` / `CyclesConfig.fromEnv()` read the tenant from `CYCLES_TENANT`, and the other subject fields from `CYCLES_WORKSPACE`, `CYCLES_APP`, `CYCLES_WORKFLOW`, `CYCLES_AGENT` and `CYCLES_TOOLSET`. The error means none of the six is set, on the call or in the config.
 
 **Fix:** Set `CYCLES_TENANT` to the tenant your API key belongs to (or pass `tenant` when building `CyclesConfig`):
 
