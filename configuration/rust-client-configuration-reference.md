@@ -181,7 +181,7 @@ From 0.3.3, `with_cycles()` applies them: each field the call's subject leaves u
 `client.reserve()` and `client.create_reservation()` do not apply the defaults in any version: they send the `Subject` you pass in. For those, build the subject once and reuse it:
 
 ```rust
-use runcycles::models::Subject;
+use runcycles::models::{Action, Amount, ReservationCreateRequest, Subject};
 
 let subject = Subject {
     tenant: Some("acme-corp".into()),
@@ -190,9 +190,12 @@ let subject = Subject {
 };
 
 // Reuse the same subject for every ReservationCreateRequest
-let cfg = WithCyclesConfig::new(Amount::tokens(1_000))
-    .action("llm.completion", "gpt-4o-mini")
-    .subject(subject.clone());
+let req = ReservationCreateRequest::builder()
+    .subject(subject.clone())
+    .action(Action::new("llm.completion", "gpt-4o-mini"))
+    .estimate(Amount::tokens(1_000))
+    .build();
+let resp = client.create_reservation(&req).await?;
 ```
 
 ## Custom `reqwest::Client`

@@ -143,8 +143,8 @@ cycles:
 | Budget denial: a live `409` (`BUDGET_EXCEEDED`, `BUDGET_FROZEN`, `BUDGET_CLOSED`, `OVERDRAFT_LIMIT_EXCEEDED`, `DEBT_OUTSTANDING`, `TENANT_CLOSED`, or an unknown code) or a `DENY` decision | Throws `CyclesBudgetDeniedException` | Throws `CyclesBudgetDeniedException` |
 | Reservation transport or other non-2xx failure, including `409 IDEMPOTENCY_MISMATCH` | Fails the call | Logs and calls the model without a reservation |
 | Malformed successful reservation response | Fails the call | Logs and calls the model without a reservation |
-| Commit transport failure, `429`, `5xx` or `401`/`403` | Queues the commit for durable retry and returns the model result | Same |
-| Commit finds the reservation expired (`410` / `RESERVATION_EXPIRED`) | Records the spend with `POST /v1/events` (`overage_policy=ALLOW_IF_AVAILABLE`) and returns the model result | Same |
+| Commit transport failure, `429`, `5xx`, `401`/`403`, or a retryable error code (`INTERNAL_ERROR`, `LIMIT_EXCEEDED`, or an unknown code) | Queues the commit for durable retry and returns the model result | Same |
+| Commit finds the reservation expired (`410` / `RESERVATION_EXPIRED`) | Queues a `POST /v1/events` (`overage_policy=ALLOW_IF_AVAILABLE`) to record the spend and returns the model result; the event can still be rejected, for example `409 BUDGET_FROZEN` | Same |
 | Commit finds the reservation already finalized, or an idempotency mismatch | Logs and returns the model result | Same |
 | Commit rejected with any other `4xx` | Releases the reservation, then throws `IllegalStateException` after model execution | Releases the reservation, logs and returns the model result |
 | Model call failure | Releases the reservation best-effort, then propagates the model error | Same |
