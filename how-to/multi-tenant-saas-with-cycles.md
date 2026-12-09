@@ -46,7 +46,7 @@ When a customer hits their budget limit, the next live reservation fails with `4
 
 ## Customer onboarding workflow
 
-When a new customer signs up, create their tenant, API key, and initial budget. This is a one-time setup via the Admin API.
+When a new customer signs up, create their tenant, API key, and initial budget. This is a one-time setup via the Admin API, all of it with the admin key: budget calls made with `X-Admin-API-Key` act on behalf of the tenant named by `tenant_id`. A tenant API key cannot do this, because it can only manage budgets in its own tenant, and the new customer's key doesn't exist until step 2. The examples use the customer ID as the tenant ID, which must be 3 to 64 lowercase letters, digits or hyphens and start and end with a letter or digit (budget scopes require that). Validate it before creating the tenant.
 
 ### Python
 
@@ -55,12 +55,10 @@ import httpx
 
 ADMIN_URL = "http://localhost:7979"  # Admin Server
 ADMIN_KEY = "your-admin-api-key"
-CYCLES_KEY = "your-cycles-api-key"   # key with budgets:write permission
 
-# Tenant, API key, and budget PATCH operations use X-Admin-API-Key
+# Every onboarding call uses the admin key. Budget calls name the tenant
+# with tenant_id (in the body for create, in the query for fund).
 admin_headers = {"X-Admin-API-Key": ADMIN_KEY, "Content-Type": "application/json"}
-# Budget create/fund operations use X-Cycles-API-Key with budgets:write permission
-budget_headers = {"X-Cycles-API-Key": CYCLES_KEY, "Content-Type": "application/json"}
 
 def onboard_customer(customer_id: str, plan: str) -> dict:
     """Create tenant, API key, and budget for a new customer."""
@@ -80,13 +78,13 @@ def onboard_customer(customer_id: str, plan: str) -> dict:
         "permissions": [
             "reservations:create", "reservations:commit",
             "reservations:release", "reservations:extend",
-            "balances:read",
+            "reservations:list", "balances:read",
         ],
     })
     key_resp.raise_for_status()
-    api_key = key_resp.json()["key_secret"]
+    api_key = key_resp.json()["key_secret"]  # returned once: store it in your secret store
 
-    # 3. Create and fund budget ledger (uses cycles key with budgets:write)
+    # 3. Create and fund the budget ledger (admin key, on behalf of the tenant)
     budgets = {
         "free":       {"amount": 500_000_000, "overdraft": 0},
         "pro":        {"amount": 5_000_000_000, "overdraft": 500_000_000},
@@ -94,18 +92,21 @@ def onboard_customer(customer_id: str, plan: str) -> dict:
     }
     plan_budget = budgets[plan]
 
+    scope = f"tenant:{customer_id}"
+
     # Create the budget ledger
-    httpx.post(f"{ADMIN_URL}/v1/admin/budgets", headers=budget_headers, json={
-        "scope": f"tenant:{customer_id}",
+    httpx.post(f"{ADMIN_URL}/v1/admin/budgets", headers=admin_headers, json={
+        "tenant_id": customer_id,
+        "scope": scope,
         "unit": "USD_MICROCENTS",
         "allocated": {"amount": 0, "unit": "USD_MICROCENTS"},
     }).raise_for_status()
 
     # Fund it
-    scope = f"tenant:{customer_id}"
     httpx.post(
-        f"{ADMIN_URL}/v1/admin/budgets/fund?scope={scope}&unit=USD_MICROCENTS",
-        headers=budget_headers,
+        f"{ADMIN_URL}/v1/admin/budgets/fund",
+        params={"scope": scope, "unit": "USD_MICROCENTS", "tenant_id": customer_id},
+        headers=admin_headers,
         json={
             "operation": "CREDIT",
             "amount": {"amount": plan_budget["amount"], "unit": "USD_MICROCENTS"},
@@ -117,7 +118,8 @@ def onboard_customer(customer_id: str, plan: str) -> dict:
     # (PATCH /v1/admin/budgets accepts only X-Admin-API-Key)
     if plan_budget["overdraft"] > 0:
         httpx.patch(
-            f"{ADMIN_URL}/v1/admin/budgets?scope={scope}&unit=USD_MICROCENTS",
+            f"{ADMIN_URL}/v1/admin/budgets",
+            params={"scope": scope, "unit": "USD_MICROCENTS"},
             headers=admin_headers,
             json={
                 "overdraft_limit": {"amount": plan_budget["overdraft"], "unit": "USD_MICROCENTS"},
@@ -133,18 +135,18 @@ def onboard_customer(customer_id: str, plan: str) -> dict:
 ```typescript
 const ADMIN_URL = "http://localhost:7979";
 const ADMIN_KEY = "your-admin-api-key";
-const CYCLES_KEY = "your-cycles-api-key"; // key with budgets:write permission
 
-// Tenant, API key, and budget PATCH operations use X-Admin-API-Key
+// Every onboarding call uses the admin key. Budget calls name the tenant
+// with tenant_id (in the body for create, in the query for fund).
 const adminHeaders = {
   "X-Admin-API-Key": ADMIN_KEY,
   "Content-Type": "application/json",
 };
-// Budget create/fund operations use X-Cycles-API-Key with budgets:write permission
-const budgetHeaders = {
-  "X-Cycles-API-Key": CYCLES_KEY,
-  "Content-Type": "application/json",
-};
+
+async function check(resp: Response, step: string): Promise<Response> {
+  if (!resp.ok) throw new Error(`${step} failed: ${resp.status} ${await resp.text()}`);
+  return resp;
+}
 
 interface OnboardResult {
   tenantId: string;
@@ -166,7 +168,7 @@ async function onboardCustomer(
       metadata: { plan },
     }),
   });
-  if (!tenantResp.ok) throw new Error(`Tenant creation failed: ${tenantResp.status}`);
+  await check(tenantResp, "Tenant creation");
 
   // 2. Create an API key for the tenant (uses admin key)
   const keyResp = await fetch(`${ADMIN_URL}/v1/admin/api-keys`, {
@@ -178,14 +180,15 @@ async function onboardCustomer(
       permissions: [
         "reservations:create", "reservations:commit",
         "reservations:release", "reservations:extend",
-        "balances:read",
+        "reservations:list", "balances:read",
       ],
     }),
   });
-  if (!keyResp.ok) throw new Error(`API key creation failed: ${keyResp.status}`);
+  await check(keyResp, "API key creation");
+  // Returned once: store it in your secret store.
   const { key_secret: apiKey } = await keyResp.json();
 
-  // 3. Create and fund budget ledger (uses cycles key with budgets:write)
+  // 3. Create and fund the budget ledger (admin key, on behalf of the tenant)
   const budgets = {
     free:       { amount: 500_000_000, overdraft: 0 },
     pro:        { amount: 5_000_000_000, overdraft: 500_000_000 },
@@ -195,79 +198,106 @@ async function onboardCustomer(
   const scope = `tenant:${customerId}`;
 
   // Create the budget ledger
-  await fetch(`${ADMIN_URL}/v1/admin/budgets`, {
+  await check(await fetch(`${ADMIN_URL}/v1/admin/budgets`, {
     method: "POST",
-    headers: budgetHeaders,
+    headers: adminHeaders,
     body: JSON.stringify({
+      tenant_id: customerId,
       scope,
       unit: "USD_MICROCENTS",
       allocated: { amount: 0, unit: "USD_MICROCENTS" },
     }),
-  });
+  }), "Budget creation");
 
   // Fund it
-  await fetch(
-    `${ADMIN_URL}/v1/admin/budgets/fund?scope=${encodeURIComponent(scope)}&unit=USD_MICROCENTS`,
-    {
-      method: "POST",
-      headers: budgetHeaders,
-      body: JSON.stringify({
-        operation: "CREDIT",
-        amount: { amount: planBudget.amount, unit: "USD_MICROCENTS" },
-        idempotency_key: `onboard-${customerId}`,
-      }),
-    },
-  );
+  const fundQuery = new URLSearchParams({ scope, unit: "USD_MICROCENTS", tenant_id: customerId });
+  await check(await fetch(`${ADMIN_URL}/v1/admin/budgets/fund?${fundQuery}`, {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      operation: "CREDIT",
+      amount: { amount: planBudget.amount, unit: "USD_MICROCENTS" },
+      idempotency_key: `onboard-${customerId}`,
+    }),
+  }), "Budget funding");
 
   // PATCH /v1/admin/budgets accepts only X-Admin-API-Key
   if (planBudget.overdraft > 0) {
-    await fetch(
-      `${ADMIN_URL}/v1/admin/budgets?scope=${encodeURIComponent(scope)}&unit=USD_MICROCENTS`,
-      {
-        method: "PATCH",
-        headers: adminHeaders,
-        body: JSON.stringify({
-          overdraft_limit: { amount: planBudget.overdraft, unit: "USD_MICROCENTS" },
-          commit_overage_policy: "ALLOW_WITH_OVERDRAFT",
-        }),
-      },
-    );
+    const patchQuery = new URLSearchParams({ scope, unit: "USD_MICROCENTS" });
+    await check(await fetch(`${ADMIN_URL}/v1/admin/budgets?${patchQuery}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        overdraft_limit: { amount: planBudget.overdraft, unit: "USD_MICROCENTS" },
+        commit_overage_policy: "ALLOW_WITH_OVERDRAFT",
+      }),
+    }), "Overdraft setup");
   }
 
   return { tenantId: customerId, apiKey, plan };
 }
 ```
 
-## Per-tenant middleware
+## Per-tenant request context
 
-Extract the tenant from each request and scope all Cycles operations to that tenant. Store the customer's Cycles API key in your database and use it per-request, or use a shared runtime key with tenant validation.
+Every Cycles call for a customer must use that customer's tenant **and** that tenant's API key: the server rejects a subject whose `tenant` differs from the key's tenant with 403 `FORBIDDEN`. Derive the tenant from the authenticated user's customer account, never from a request header or other value the caller controls, and keep one client per tenant built from the key you stored at onboarding.
 
 ### FastAPI
 
 ```python
-from fastapi import Request
-from fastapi.responses import JSONResponse
+import os
+from fastapi import Depends, HTTPException
+from runcycles import AsyncCyclesClient, CyclesConfig
 
-@app.middleware("http")
-async def tenant_context(request: Request, call_next):
-    tenant = request.headers.get("X-Tenant-ID")
-    if not tenant:
-        return JSONResponse({"error": "X-Tenant-ID header required"}, status_code=400)
-    request.state.tenant = tenant
-    return await call_next(request)
+_clients: dict[str, AsyncCyclesClient] = {}
+
+def client_for(tenant: str) -> AsyncCyclesClient:
+    """One client per tenant, created on first use."""
+    if tenant not in _clients:
+        _clients[tenant] = AsyncCyclesClient(CyclesConfig(
+            base_url=os.environ["CYCLES_BASE_URL"],
+            api_key=load_tenant_api_key(tenant),  # from your secret store
+            tenant=tenant,
+        ))
+    return _clients[tenant]
+
+def current_tenant(user=Depends(get_current_user)) -> str:
+    # get_current_user is your authentication dependency. The customer
+    # account the user belongs to determines the Cycles tenant.
+    if not user.customer or not user.customer.cycles_tenant:
+        raise HTTPException(status_code=403, detail="no customer account")
+    return str(user.customer.cycles_tenant)
 ```
 
 ### Express
 
 ```typescript
 import { Request, Response, NextFunction } from "express";
+import { CyclesClient, CyclesConfig } from "runcycles";
 
-function tenantContext(req: Request, res: Response, next: NextFunction) {
-  const tenant = req.headers["x-tenant-id"] as string;
-  if (!tenant) {
-    return res.status(400).json({ error: "X-Tenant-ID header required" });
+const clients = new Map<string, CyclesClient>();
+
+export async function clientFor(tenant: string): Promise<CyclesClient> {
+  let client = clients.get(tenant);
+  if (!client) {
+    client = new CyclesClient(new CyclesConfig({
+      baseUrl: process.env.CYCLES_BASE_URL!,
+      apiKey: await loadTenantApiKey(tenant), // from your secret store
+      tenant,
+    }));
+    clients.set(tenant, client);
   }
-  res.locals.tenant = tenant;
+  return client;
+}
+
+// Runs after your authentication middleware (for example Passport), which sets req.user.
+async function tenantContext(req: Request, res: Response, next: NextFunction) {
+  const user = req.user as { cyclesTenant?: string } | undefined;
+  if (!user?.cyclesTenant) {
+    return res.status(401).json({ error: "unauthenticated" });
+  }
+  res.locals.tenant = user.cyclesTenant;
+  res.locals.cycles = await clientFor(user.cyclesTenant);
   next();
 }
 
@@ -276,35 +306,49 @@ app.use("/api", tenantContext);
 
 ### Using tenant in Cycles calls
 
-Pass the tenant to every Cycles operation via the `Subject`:
+The `@cycles` decorator takes its client when the function is decorated, and fills `tenant` from that client's config. Build one decorated function per tenant and environment, and cache it:
 
 ```python
-from fastapi import Request
+import functools
 from runcycles import cycles
 
-@cycles(
-    estimate=2_000_000,
-    action_kind="llm.completion",
-    action_name="gpt-4o",
-    # A callable is re-evaluated on every call with the function's
-    # arguments — a plain `request.state.tenant` would be captured
-    # once at decoration time and pin every call to the same tenant.
-    tenant=lambda request, prompt: request.state.tenant,
-)
-async def handle_chat(request: Request, prompt: str) -> dict:
-    ...
+# The environment this deployment serves, chosen on the server (for
+# example from deployment config), never from the request. It must name
+# a workspace you funded (see Per-workspace environment isolation below):
+# a workspace without a budget is skipped, not denied.
+APP_WORKSPACE = {"production": "prod", "staging": "staging", "development": "dev"}[
+    os.environ["APP_ENV"]
+]
+
+@functools.cache
+def chat_for(tenant: str, workspace: str):
+    @cycles(
+        client=client_for(tenant),
+        estimate=2_000_000,
+        action_kind="llm.completion",
+        action_name="gpt-4o",
+        # Charges tenant:<tenant>/workspace:<workspace> as well as the
+        # tenant budget (see Per-workspace environment isolation below).
+        workspace=workspace,
+    )
+    async def call(prompt: str) -> dict:
+        ...
+    return call
+
+@app.post("/chat")
+async def chat(prompt: str, tenant: str = Depends(current_tenant)):
+    return await chat_for(tenant, APP_WORKSPACE)(prompt)
 ```
 
-Or with the programmatic client:
+If you rotate a tenant's key, replace its client and clear the cache (`chat_for.cache_clear()`), and keep the old key valid until calls already in flight have committed.
+
+Or with the programmatic client, use the tenant's client and the same tenant in the subject:
 
 ```python
 from runcycles import Subject
 
-subject = Subject(
-    tenant=request.state.tenant,
-    workspace="prod",
-    agent="support-bot",
-)
+client = client_for(tenant)
+subject = Subject(tenant=tenant, workspace=APP_WORKSPACE, agent="support-bot")
 ```
 
 ## Per-workspace environment isolation
@@ -312,19 +356,17 @@ subject = Subject(
 Split each tenant's budget across environments to prevent staging and development from consuming production budget:
 
 ```python
+WORKSPACE_SPLIT = {"prod": 0.80, "staging": 0.15, "dev": 0.05}
+
 def setup_workspace_budgets(customer_id: str, total_budget: int):
     """Split tenant budget: 80% prod, 15% staging, 5% dev."""
-    allocations = {
-        "prod": int(total_budget * 0.80),
-        "staging": int(total_budget * 0.15),
-        "dev": int(total_budget * 0.05),
-    }
-
-    for workspace, amount in allocations.items():
+    for workspace, share in WORKSPACE_SPLIT.items():
+        amount = int(total_budget * share)
         scope = f"tenant:{customer_id}/workspace:{workspace}"
 
-        # Create the workspace budget ledger
-        httpx.post(f"{ADMIN_URL}/v1/admin/budgets", headers=budget_headers, json={
+        # Create the workspace budget ledger (admin key, on behalf of the tenant)
+        httpx.post(f"{ADMIN_URL}/v1/admin/budgets", headers=admin_headers, json={
+            "tenant_id": customer_id,
             "scope": scope,
             "unit": "USD_MICROCENTS",
             "allocated": {"amount": 0, "unit": "USD_MICROCENTS"},
@@ -332,8 +374,9 @@ def setup_workspace_budgets(customer_id: str, total_budget: int):
 
         # Fund it
         httpx.post(
-            f"{ADMIN_URL}/v1/admin/budgets/fund?scope={scope}&unit=USD_MICROCENTS",
-            headers=budget_headers,
+            f"{ADMIN_URL}/v1/admin/budgets/fund",
+            params={"scope": scope, "unit": "USD_MICROCENTS", "tenant_id": customer_id},
+            headers=admin_headers,
             json={
                 "operation": "CREDIT",
                 "amount": {"amount": amount, "unit": "USD_MICROCENTS"},
@@ -346,28 +389,42 @@ Now development runaway loops burn the dev budget ($0.25), not the production bu
 
 ## Plan upgrades and downgrades
 
-When a customer changes plans, adjust their budget:
+When a customer changes plans, adjust their budget.
+
+The billing helpers in this section and the next assume your billing system delivers each event once and in order for a given customer, for example by processing a customer's events one at a time and recording the last one applied. Cycles' funding idempotency keys only protect against retries within 24 hours; they don't order events or recover a request whose response was lost.
 
 ```python
-def upgrade_plan(customer_id: str, old_plan: str, new_plan: str):
-    """Credit the difference between plans."""
+def plan_ledgers(customer_id: str, amount: int) -> dict[str, int]:
+    """The tenant ledger plus its workspace ledgers, each with its share of amount.
+    Drop the workspace entries if you don't split budgets by workspace."""
+    ledgers = {f"tenant:{customer_id}": amount}
+    for workspace, share in WORKSPACE_SPLIT.items():
+        ledgers[f"tenant:{customer_id}/workspace:{workspace}"] = int(amount * share)
+    return ledgers
+
+def change_plan(customer_id: str, new_plan: str, change_id: str):
+    """Set every ledger's ceiling to the new plan, for upgrades and downgrades.
+
+    RESET sets allocated to exactly the new amount and keeps what has been
+    spent, so applying it twice, or after another change, can't over-fund.
+    Apply plan-change events in order, and pass the billing event's ID as
+    change_id.
+    """
     budgets = {
         "free": 500_000_000,
         "pro": 5_000_000_000,
         "enterprise": 50_000_000_000,
     }
-    difference = budgets[new_plan] - budgets[old_plan]
-    scope = f"tenant:{customer_id}"
-
-    if difference > 0:
-        # Upgrade: credit the difference
+    for scope, amount in plan_ledgers(customer_id, budgets[new_plan]).items():
         httpx.post(
-            f"{ADMIN_URL}/v1/admin/budgets/fund?scope={scope}&unit=USD_MICROCENTS",
-            headers=budget_headers,
+            f"{ADMIN_URL}/v1/admin/budgets/fund",
+            params={"scope": scope, "unit": "USD_MICROCENTS", "tenant_id": customer_id},
+            headers=admin_headers,
             json={
-                "operation": "CREDIT",
-                "amount": {"amount": difference, "unit": "USD_MICROCENTS"},
-                "idempotency_key": f"upgrade-{customer_id}-{new_plan}",
+                "operation": "RESET",
+                "amount": {"amount": amount, "unit": "USD_MICROCENTS"},
+                "idempotency_key": f"plan-{scope}-{change_id}",
+                "reason": f"Plan change to {new_plan}",
             },
         ).raise_for_status()
 
@@ -379,48 +436,55 @@ def upgrade_plan(customer_id: str, old_plan: str, new_plan: str):
     ).raise_for_status()
 ```
 
-For downgrades, the remaining budget stays as-is until the billing period resets. Use `RESET_SPENT` at the start of each billing cycle to clear the previous period's consumption and set the new plan's allocation in one step.
+A downgrade lowers the ceiling right away; if the customer has already spent more than the new plan allows, further reservations are denied until the next reset. At the start of each billing cycle, `RESET_SPENT` clears the previous period's consumption and sets the plan's allocation in one step.
 
 ## Monthly budget reset
 
 At the start of each billing period, reset budgets to the plan allocation with `RESET_SPENT`:
 
 ```python
-from datetime import datetime, timezone
+def monthly_reset(customer_id: str, plan: str, period: str):
+    """Reset every ledger of a tenant for a billing period, e.g. period="2026-07".
 
-def monthly_reset(customer_id: str, plan: str):
-    """Reset tenant budget for the new billing cycle."""
+    Take period from the billing event, not the current date. The server
+    remembers funding idempotency keys for a limited time, so record the
+    latest period applied to each ledger in your own database and skip a
+    period that is not newer: a late redelivery would otherwise clear
+    spend made since the first reset.
+    """
     budgets = {"free": 500_000_000, "pro": 5_000_000_000, "enterprise": 50_000_000_000}
-    scope = f"tenant:{customer_id}"
-    period = datetime.now(timezone.utc).strftime("%Y-%m")  # e.g. "2026-07"
 
-    httpx.post(
-        f"{ADMIN_URL}/v1/admin/budgets/fund?scope={scope}&unit=USD_MICROCENTS",
-        headers=budget_headers,
-        json={
-            "operation": "RESET_SPENT",
-            "amount": {"amount": budgets[plan], "unit": "USD_MICROCENTS"},
-            "idempotency_key": f"reset-{customer_id}-{plan}-{period}",
-            "reason": "Monthly billing period reset",
-        },
-    ).raise_for_status()
+    for scope, amount in plan_ledgers(customer_id, budgets[plan]).items():
+        last = last_reset_period(scope)  # your own database
+        if last is not None and period <= last:
+            continue
+        httpx.post(
+            f"{ADMIN_URL}/v1/admin/budgets/fund",
+            params={"scope": scope, "unit": "USD_MICROCENTS", "tenant_id": customer_id},
+            headers=admin_headers,
+            json={
+                "operation": "RESET_SPENT",
+                "amount": {"amount": amount, "unit": "USD_MICROCENTS"},
+                "idempotency_key": f"reset-{scope}-{period}",
+                "reason": "Monthly billing period reset",
+            },
+        ).raise_for_status()
+        record_reset_period(scope, period)
 ```
 
 Run this from a cron job or billing system webhook. `RESET_SPENT` sets allocated to the new amount and clears spent to 0 (debt and active reservations carry forward); emits a `budget.reset_spent` event that your dashboards can route as a period-boundary signal distinct from ceiling adjustments.
 
 ## Customer-facing usage dashboard
 
-Expose per-tenant budget data so customers can see their own usage:
+Expose per-tenant budget data so customers can see their own usage. The query uses the signed-in customer's tenant and that tenant's key, so it can only return that customer's ledgers:
 
 ```python
-from fastapi import Request
+from fastapi import Depends
+from fastapi.responses import JSONResponse
 
 @app.get("/api/usage")
-async def usage(request: Request):
-    tenant = request.state.tenant
-    client = request.app.state.cycles_client
-
-    response = client.get_balances(tenant=tenant)
+async def usage(tenant: str = Depends(current_tenant)):
+    response = await client_for(tenant).get_balances(tenant=tenant)
     if not response.is_success:
         return JSONResponse({"error": "Failed to fetch usage"}, status_code=500)
 
@@ -450,7 +514,7 @@ from runcycles import BudgetExceededError
 
 async def handle_request(prompt: str, tenant: str) -> dict:
     try:
-        return await guarded_llm_call(prompt, tenant=tenant)
+        return await chat_for(tenant, APP_WORKSPACE)(prompt)
     except BudgetExceededError:
         # Option 1: Return a friendly error
         return {
@@ -521,11 +585,11 @@ See [Monitoring and Alerting](/how-to/monitoring-and-alerting) for PromQL querie
 
 ### Common multi-tenant mistakes
 
-**Inconsistent tenant IDs.** If some requests pass `tenant: "acme"` and others pass `tenant: "Acme"`, they hit different budget scopes. Normalize tenant IDs to lowercase at the middleware level.
+**IDs that differ only in case.** The runtime lowercases scope values when it derives budget scopes, so `workspace:TeamA` and `workspace:teama` resolve to the same ledger. Use workspace IDs that are unique after lowercasing, such as UUIDs. Tenant IDs are lowercase already: the admin server rejects others at tenant creation.
 
-**Missing X-Tenant-ID header.** Without tenant extraction, all requests share the default tenant's budget. Use middleware that rejects requests without the header.
+**Tenant taken from the request.** A tenant read from a header, query parameter or request body lets a caller choose which customer pays. Derive it from the authenticated user's customer account.
 
-**Shared API key across tenants.** Each API key is bound to one tenant. If you use a shared key, all requests are attributed to that key's tenant. Use per-tenant API keys for proper isolation.
+**Shared API key across tenants.** Each API key is bound to one tenant, and a subject for any other tenant gets 403 `FORBIDDEN`. Use each tenant's own key, as in [Per-tenant request context](#per-tenant-request-context).
 
 **Budget allocated at wrong scope.** If you allocate budget at `tenant:acme` but your agents report with `tenant:acme/workspace:prod`, the workspace-level budget is missing and enforcement is skipped at that level. Allocate at the levels you want to enforce.
 
@@ -533,8 +597,8 @@ See [Monitoring and Alerting](/how-to/monitoring-and-alerting) for PromQL querie
 
 - **One tenant per customer.** Map each SaaS customer to a Cycles tenant for complete budget isolation.
 - **Plan tiers map to budget allocations.** Free, Pro, Enterprise plans differ in allocated budget and overdraft limits.
-- **Automate onboarding.** Create tenant, API key, and budget in a single workflow when a customer signs up.
-- **Extract tenant from every request.** Use middleware to ensure every Cycles call is scoped to the requesting customer.
+- **Automate onboarding.** Create tenant, API key, and budget in a single workflow when a customer signs up, using the admin key with `tenant_id` for the budget calls.
+- **Derive the tenant from authentication.** Scope every Cycles call to the signed-in customer's tenant, using that tenant's API key; never trust a tenant from the request itself.
 - **Reset monthly.** Use `RESET_SPENT` at billing-cycle boundaries (clears spent for the new period). Reserve `RESET` for plan-ceiling changes — it preserves spent.
 - **Degrade gracefully.** When budget is exhausted, show upgrade prompts or switch to cheaper models.
 - **Monitor per-tenant.** Alert on budget thresholds before customers are affected.

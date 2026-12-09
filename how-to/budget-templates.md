@@ -10,7 +10,7 @@ Ready-to-use setup scripts for common Cycles deployment patterns. Each template 
 **Prerequisites:**
 - Cycles server running ([deployment guide](/quickstart/deploying-the-full-cycles-stack))
 - `ADMIN_KEY` set to your admin API key
-- `CYCLES_API_KEY` set to an API key with `budgets:write` permission
+- For Template 3's per-run budgets created by your application: an API key of that tenant with `budgets:write` permission
 
 ## Template 1: Single-Tenant (One Organization)
 
@@ -26,6 +26,10 @@ Ready-to-use setup scripts for common Cycles deployment patterns. Each template 
 #!/bin/bash
 # Template 1: Single-Tenant Budget Setup
 # Adjust: TENANT, MONTHLY_BUDGET_USD, PROD_BUDGET_USD
+# Every call uses the admin key: budget calls made with X-Admin-API-Key
+# act on behalf of the tenant named by tenant_id.
+set -euo pipefail
+: "${ADMIN_KEY:?Set ADMIN_KEY to your admin API key}"
 
 ADMIN_URL="http://localhost:7979"
 TENANT="my-company"
@@ -37,14 +41,14 @@ TENANT_BUDGET=$((MONTHLY_BUDGET_USD * 100000000))
 PROD_BUDGET=$((PROD_BUDGET_USD * 100000000))
 
 echo "=== Creating tenant ==="
-curl -s -X POST "$ADMIN_URL/v1/admin/tenants" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/tenants" \
   -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{\"tenant_id\": \"$TENANT\", \"name\": \"My Company\"}"
 echo
 
 echo "=== Creating API key ==="
-curl -s -X POST "$ADMIN_URL/v1/admin/api-keys" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/api-keys" \
   -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{
@@ -55,10 +59,11 @@ curl -s -X POST "$ADMIN_URL/v1/admin/api-keys" \
 echo -e "\n>>> Save the key_secret value above — it won't be shown again\n"
 
 echo "=== Creating tenant-level budget (\$${MONTHLY_BUDGET_USD}/month) ==="
-curl -s -X POST "$ADMIN_URL/v1/admin/budgets" \
-  -H "X-Cycles-API-Key: $CYCLES_API_KEY" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/budgets" \
+  -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{
+    \"tenant_id\": \"$TENANT\",
     \"scope\": \"tenant:$TENANT\",
     \"unit\": \"USD_MICROCENTS\",
     \"allocated\": {\"amount\": $TENANT_BUDGET, \"unit\": \"USD_MICROCENTS\"}
@@ -66,10 +71,11 @@ curl -s -X POST "$ADMIN_URL/v1/admin/budgets" \
 echo
 
 echo "=== Creating production workspace budget (\$${PROD_BUDGET_USD}/month) ==="
-curl -s -X POST "$ADMIN_URL/v1/admin/budgets" \
-  -H "X-Cycles-API-Key: $CYCLES_API_KEY" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/budgets" \
+  -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{
+    \"tenant_id\": \"$TENANT\",
     \"scope\": \"tenant:$TENANT/workspace:production\",
     \"unit\": \"USD_MICROCENTS\",
     \"allocated\": {\"amount\": $PROD_BUDGET, \"unit\": \"USD_MICROCENTS\"}
@@ -85,19 +91,37 @@ echo "Remaining for staging/dev: \$$((MONTHLY_BUDGET_USD - PROD_BUDGET_USD))/mon
 
 **Monthly reset (cron):**
 
-```bash
-# Add to crontab: 0 0 1 * * /path/to/reset-budget.sh
-ADMIN_URL="http://localhost:7979"
+Reset both ledgers: `RESET_SPENT` applies only to the scope it names.
 
-curl -s -X POST "$ADMIN_URL/v1/admin/budgets/fund?scope=tenant:my-company&unit=USD_MICROCENTS" \
-  -H "X-Cycles-API-Key: $CYCLES_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"operation\": \"RESET_SPENT\",
-    \"amount\": {\"amount\": 10000000000, \"unit\": \"USD_MICROCENTS\"},
-    \"idempotency_key\": \"reset-$(date +%Y-%m)\",
-    \"reason\": \"Monthly budget reset\"
-  }"
+```bash
+#!/bin/bash
+# Add to crontab: 0 0 1 * * /path/to/reset-budget.sh
+set -euo pipefail
+# cron doesn't inherit your shell's variables: keep ADMIN_KEY in a file
+# readable only by the cron user (chmod 600), e.g. ADMIN_KEY=...
+. /etc/cycles/admin.env
+: "${ADMIN_KEY:?Set ADMIN_KEY to your admin API key}"
+ADMIN_URL="http://localhost:7979"
+# Use the same values as the setup script above
+TENANT="my-company"
+MONTHLY_BUDGET_USD=100
+PROD_BUDGET_USD=80
+PERIOD="$(date +%Y-%m)"
+
+reset() {  # reset <scope> <amount in microcents>
+  curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/budgets/fund?scope=$1&unit=USD_MICROCENTS&tenant_id=$TENANT" \
+    -H "X-Admin-API-Key: $ADMIN_KEY" \
+    -H "Content-Type: application/json" \
+    -d "{
+      \"operation\": \"RESET_SPENT\",
+      \"amount\": {\"amount\": $2, \"unit\": \"USD_MICROCENTS\"},
+      \"idempotency_key\": \"reset-$1-$PERIOD\",
+      \"reason\": \"Monthly budget reset\"
+    }"
+}
+
+reset "tenant:$TENANT" $((MONTHLY_BUDGET_USD * 100000000))
+reset "tenant:$TENANT/workspace:production" $((PROD_BUDGET_USD * 100000000))
 ```
 
 ---
@@ -116,10 +140,22 @@ curl -s -X POST "$ADMIN_URL/v1/admin/budgets/fund?scope=tenant:my-company&unit=U
 #!/bin/bash
 # Template 2: Multi-Tenant SaaS — Customer Onboarding
 # Run once per new customer. Adjust: CUSTOMER_ID, PLAN
+# Every call uses the admin key: budget calls made with X-Admin-API-Key
+# act on behalf of the tenant named by tenant_id. A tenant API key can
+# only manage budgets in its own tenant, so it cannot set up a new one.
+set -euo pipefail
+: "${ADMIN_KEY:?Set ADMIN_KEY to your admin API key}"
 
 ADMIN_URL="http://localhost:7979"
 CUSTOMER_ID="${1:?Usage: $0 <customer-id> <plan>}"
 PLAN="${2:?Usage: $0 <customer-id> <plan>}"  # free | pro | enterprise
+
+# Tenant IDs: 3-64 lowercase letters, digits or hyphens, starting and
+# ending with a letter or digit. Check before creating anything.
+if [[ ! "$CUSTOMER_ID" =~ ^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$ ]]; then
+  echo "Invalid customer ID: $CUSTOMER_ID"
+  exit 1
+fi
 
 # Plan tier budgets (microcents)
 case "$PLAN" in
@@ -147,14 +183,14 @@ esac
 echo "=== Onboarding customer: $CUSTOMER_ID (plan: $PLAN) ==="
 
 echo "--- Creating tenant ---"
-curl -s -X POST "$ADMIN_URL/v1/admin/tenants" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/tenants" \
   -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{\"tenant_id\": \"$CUSTOMER_ID\", \"name\": \"$CUSTOMER_ID\"}"
 echo
 
 echo "--- Creating API key ---"
-curl -s -X POST "$ADMIN_URL/v1/admin/api-keys" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/api-keys" \
   -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{
@@ -165,10 +201,11 @@ curl -s -X POST "$ADMIN_URL/v1/admin/api-keys" \
 echo -e "\n>>> Save the key_secret value above\n"
 
 echo "--- Creating budget ledger ---"
-curl -s -X POST "$ADMIN_URL/v1/admin/budgets" \
-  -H "X-Cycles-API-Key: $CYCLES_API_KEY" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/budgets" \
+  -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{
+    \"tenant_id\": \"$CUSTOMER_ID\",
     \"scope\": \"tenant:$CUSTOMER_ID\",
     \"unit\": \"USD_MICROCENTS\",
     \"allocated\": {\"amount\": $BUDGET, \"unit\": \"USD_MICROCENTS\"}
@@ -177,7 +214,7 @@ echo
 
 if [ "$OVERDRAFT" -gt 0 ]; then
   echo "--- Setting overdraft policy ---"
-  curl -s -X PATCH "$ADMIN_URL/v1/admin/budgets?scope=tenant:$CUSTOMER_ID&unit=USD_MICROCENTS" \
+  curl -sS --fail-with-body -X PATCH "$ADMIN_URL/v1/admin/budgets?scope=tenant:$CUSTOMER_ID&unit=USD_MICROCENTS" \
     -H "X-Admin-API-Key: $ADMIN_KEY" \
     -H "Content-Type: application/json" \
     -d "{
@@ -222,6 +259,10 @@ echo "=== Customer $CUSTOMER_ID onboarded (plan: $PLAN) ==="
 #!/bin/bash
 # Template 3: Multi-Agent with RISK_POINTS
 # Adjust: TENANT, USD_BUDGET, RISK_BUDGET_PER_RUN
+# Every call uses the admin key: budget calls made with X-Admin-API-Key
+# act on behalf of the tenant named by tenant_id.
+set -euo pipefail
+: "${ADMIN_KEY:?Set ADMIN_KEY to your admin API key}"
 
 ADMIN_URL="http://localhost:7979"
 TENANT="my-company"
@@ -229,14 +270,14 @@ USD_BUDGET=10000000000     # $100/month in microcents (1 USD = 100,000,000)
 RISK_BUDGET_PER_RUN=250    # 250 RISK_POINTS per agent run
 
 echo "=== Creating tenant ==="
-curl -s -X POST "$ADMIN_URL/v1/admin/tenants" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/tenants" \
   -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{\"tenant_id\": \"$TENANT\", \"name\": \"My Company\"}"
 echo
 
 echo "=== Creating API key ==="
-curl -s -X POST "$ADMIN_URL/v1/admin/api-keys" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/api-keys" \
   -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{
@@ -247,10 +288,11 @@ curl -s -X POST "$ADMIN_URL/v1/admin/api-keys" \
 echo -e "\n>>> Save the key_secret value above\n"
 
 echo "=== Creating USD cost budget ($((USD_BUDGET / 100000000))/month) ==="
-curl -s -X POST "$ADMIN_URL/v1/admin/budgets" \
-  -H "X-Cycles-API-Key: $CYCLES_API_KEY" \
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/budgets" \
+  -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d "{
+    \"tenant_id\": \"$TENANT\",
     \"scope\": \"tenant:$TENANT\",
     \"unit\": \"USD_MICROCENTS\",
     \"allocated\": {\"amount\": $USD_BUDGET, \"unit\": \"USD_MICROCENTS\"}
@@ -262,17 +304,19 @@ echo "    (Create this scope per agent run with the run ID in the scope path)"
 echo "    Example: tenant:$TENANT/workflow:run-{uuid}"
 echo
 echo "    Use this curl as a template for your application code:"
-cat << 'EXAMPLE'
+cat << EXAMPLE
 
-# In your application, before each agent run:
-RUN_ID="run-$(uuidgen)"
-curl -s -X POST "$ADMIN_URL/v1/admin/budgets" \
-  -H "X-Cycles-API-Key: $CYCLES_API_KEY" \
-  -H "Content-Type: application/json" \
+# In your application, before each agent run. CYCLES_API_KEY must be a
+# $TENANT key with budgets:write (the runtime key above lacks it).
+set -euo pipefail
+RUN_ID="run-\$(uuidgen)"
+curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/budgets" \\
+  -H "X-Cycles-API-Key: \$CYCLES_API_KEY" \\
+  -H "Content-Type: application/json" \\
   -d "{
-    \"scope\": \"tenant:my-company/workflow:$RUN_ID\",
-    \"unit\": \"RISK_POINTS\",
-    \"allocated\": {\"amount\": 250, \"unit\": \"RISK_POINTS\"}
+    \\"scope\\": \\"tenant:$TENANT/workflow:\$RUN_ID\\",
+    \\"unit\\": \\"RISK_POINTS\\",
+    \\"allocated\\": {\\"amount\\": $RISK_BUDGET_PER_RUN, \\"unit\\": \\"RISK_POINTS\\"}
   }"
 
 EXAMPLE

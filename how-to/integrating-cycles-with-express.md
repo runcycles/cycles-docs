@@ -44,7 +44,8 @@ interface CyclesGuardOptions {
   actionName: string;
   estimateFn: (req: Request) => number;
   unit?: string;
-  tenantFn?: (req: Request) => string;
+  // End customer for this request, from your authentication middleware
+  workspaceFn?: (req: Request) => string;
 }
 
 export function cyclesGuard(options: CyclesGuardOptions) {
@@ -58,7 +59,8 @@ export function cyclesGuard(options: CyclesGuardOptions) {
         unit: options.unit ?? "USD_MICROCENTS",
         actionKind: options.actionKind,
         actionName: options.actionName,
-        ...(options.tenantFn && { tenant: options.tenantFn(req) }),
+        // tenant comes from the client config (the API key's tenant)
+        ...(options.workspaceFn && { workspace: options.workspaceFn(req) }),
       });
 
       // Attach the handle so route handlers can commit/release
@@ -192,24 +194,34 @@ app.get("/api/balance", async (_req, res) => {
 });
 ```
 
-## Per-tenant middleware
+## Per-customer budgets
 
-For multi-tenant applications, resolve the tenant from the request:
+Each API key belongs to one Cycles tenant, and the server rejects a subject whose `tenant` differs from the key's with 403 `FORBIDDEN`. With one app-wide key, keep `tenant` at the client's configured tenant and put each end customer in `workspace`. Take the customer ID from your authentication middleware, never from a request header the caller controls. Add `workspaceFn` to the existing `cyclesGuard({ ... })` options on `/api/chat`, and pass the same customer to every other guarded call, such as the `/api/summarize` reservation:
 
 ```typescript
-app.post(
-  "/api/chat",
-  cyclesGuard({
-    client: cyclesClient,
-    actionKind: "llm.completion",
-    actionName: "gpt-4o",
-    estimateFn: (req) => Math.ceil(req.body.text.length / 4 * 1250),
-    // Tenant resolved per-request from auth middleware
-    tenantFn: (req) => req.auth.tenantId,
-  }),
-  chatHandler,
-);
+    // Customer resolved per request from your auth middleware. Reject
+    // unmapped users there: an undefined value falls back to the client
+    // config and charges only the tenant-wide budget.
+    workspaceFn: (req) => req.auth.customerId,
 ```
+
+Scope the existing `/api/balance` handler to the same customer, or every customer can read every other customer's balances:
+
+```typescript
+app.get("/api/balance", async (req, res) => {
+  const balances = await cyclesClient.getBalances({
+    tenant: cyclesClient.config.tenant!,
+    workspace: req.auth.customerId,
+  });
+  if (!balances.isSuccess) {
+    res.status(502).json({ error: "balance_unavailable" });
+    return;
+  }
+  res.json(balances.body);
+});
+```
+
+Create a budget for each customer at `tenant:<your tenant>/workspace:<customerId>` (see [Budget Allocation and Management](/how-to/budget-allocation-and-management-in-cycles)). Use stable IDs of at most 128 letters, digits, `.`, `_` or `-` that start and end with a letter or digit and stay unique after lowercasing (the server lowercases scope values); UUIDs meet all of these. If each customer needs its own Cycles tenant, use one API key and client per tenant; see [Building a Multi-Tenant AI SaaS](/how-to/multi-tenant-saas-with-cycles#per-tenant-request-context).
 
 ## Streaming responses
 

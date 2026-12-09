@@ -153,14 +153,14 @@ Add Cycles middleware to your Express.js API to enforce runtime authority on any
 
 ### Django
 
-Add Cycles middleware to Django applications for budget-checked views, per-tenant isolation, and preflight budget guards.
+Add Cycles middleware to Django applications for budget-checked views, per-customer budgets, and preflight budget guards.
 
 - [Django integration guide](/how-to/integrating-cycles-with-django)
 - [djangoproject.com](https://www.djangoproject.com)
 
 ### Flask
 
-Add Cycles budget guards to Flask applications with error handlers, `before_request` hooks, and per-tenant isolation.
+Add Cycles budget guards to Flask applications with error handlers, `before_request` hooks, and per-customer budgets.
 
 - [Flask integration guide](/how-to/integrating-cycles-with-flask)
 - [flask.palletsprojects.com](https://flask.palletsprojects.com)

@@ -27,16 +27,29 @@ An application can map each customer to a Cycles tenant, provision separate budg
 # Your onboarding logic (see Multi-Tenant SaaS Guide for full implementation)
 onboard_customer("customer-47", plan="pro")  # creates tenant + API key + $50/month budget
 
-# Every agent call is scoped to the requesting tenant — the callable
-# is evaluated per call, at reservation time
-@cycles(
-    estimate=2_000_000,
-    action_kind="llm.completion",
-    action_name="gpt-4o",
-    tenant=lambda request, prompt: request.headers["X-Tenant-ID"],
-)
-async def handle_chat(request: Request, prompt: str) -> str:
-    ...
+import functools
+from fastapi import Depends
+from runcycles import cycles
+
+# Each tenant has its own API key, so each gets its own client:
+# clients_by_tenant maps tenant -> AsyncCyclesClient configured with that
+# tenant's key and tenant.
+@functools.cache
+def chat_for(tenant: str):
+    @cycles(
+        client=clients_by_tenant[tenant],
+        estimate=2_000_000,
+        action_kind="llm.completion",
+        action_name="gpt-4o",
+    )
+    async def call(prompt: str) -> str:
+        ...
+    return call
+
+# current_tenant derives the tenant from the authenticated user's customer
+# account, never from a request header the caller controls.
+async def handle_chat(prompt: str, tenant: str = Depends(current_tenant)) -> str:
+    return await chat_for(tenant)(prompt)
 ```
 
 When Customer #47's submitted spend reaches $50, the next over-budget live reservation returns an error. If every protected path uses the correct tenant scope, Customer #48 through #500 retain their separate Cycles allocations. The upstream provider account may still be shared, so provider-wide limits remain a separate dependency.
