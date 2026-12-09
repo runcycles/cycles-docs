@@ -26,12 +26,17 @@ The full Cycles stack includes three services: the **Cycles Server** (runtime en
 
 ## Quick start with Docker Compose
 
+Every option in this section starts from a `cycles-server` checkout:
+
+```bash
+git clone https://github.com/runcycles/cycles-server.git
+```
+
 ### Using pre-built GHCR images (recommended)
 
 The fastest way to get the Cycles server running. No Java or Maven required:
 
 ```bash
-git clone https://github.com/runcycles/cycles-server.git
 cd cycles-server
 export REDIS_PASSWORD=$(openssl rand -base64 24)
 export ADMIN_API_KEY=$(openssl rand -base64 24)
@@ -59,19 +64,28 @@ This uses `docker-compose.yml` which builds from source via the multi-stage Dock
 
 To run the Cycles Server, Admin Server and Events Service together, use one of the full-stack compose files in `cycles-server`.
 
-**GHCR images.** `docker-compose.full-stack.prod.yml` requires three secrets and fails fast if any is missing. All services share the same `WEBHOOK_SECRET_ENCRYPTION_KEY`:
+**GHCR images.** `docker-compose.full-stack.prod.yml` requires three secrets and fails fast if any is missing. Generate them once and store them, for example in a secrets manager or a `.env` file next to the compose file that you keep out of version control:
+
+```bash
+openssl rand -base64 24   # REDIS_PASSWORD
+openssl rand -base64 24   # ADMIN_API_KEY
+openssl rand -base64 32   # WEBHOOK_SECRET_ENCRYPTION_KEY
+```
+
+Load the same stored values on every deployment. The admin server encrypts webhook signing secrets with `WEBHOOK_SECRET_ENCRYPTION_KEY` before storing them in Redis, and the Events Service decrypts them with the same key. A new key on a redeploy leaves the services healthy, but signed webhook deliveries fail.
 
 ```bash
 cd cycles-server
-export REDIS_PASSWORD=$(openssl rand -base64 24)
-export ADMIN_API_KEY=$(openssl rand -base64 24)
-export WEBHOOK_SECRET_ENCRYPTION_KEY=$(openssl rand -base64 32)
+export REDIS_PASSWORD=<stored value>
+export ADMIN_API_KEY=<stored value>
+export WEBHOOK_SECRET_ENCRYPTION_KEY=<stored value>
 docker compose -f docker-compose.full-stack.prod.yml up -d
 ```
 
 **Build from source.** `docker-compose.full-stack.yml` builds all three services, so clone `cycles-server-admin` and `cycles-server-events` next to `cycles-server` as sibling directories. It is for local development: with no `WEBHOOK_SECRET_ENCRYPTION_KEY` set, the admin and events services store webhook secrets in plaintext.
 
 ```bash
+# From the directory that contains cycles-server
 git clone https://github.com/runcycles/cycles-server-admin.git
 git clone https://github.com/runcycles/cycles-server-events.git
 cd cycles-server
