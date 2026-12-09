@@ -13,12 +13,12 @@ The [changelog](/changelog) is the current version and release-history authority
 
 | Component | Current version | Compatibility target |
 |---|---:|---|
-| Runtime specification | `0.1.25.16` document revision | Protocol `v0.1.25` |
-| Governance specification | `0.1.25.45` | Governance `v0.1.25` |
-| Runtime server | `0.1.25.62` | Runtime specification `0.1.25.16` |
-| Admin server | `0.1.25.58` | Governance specification `0.1.25.45` |
-| Events service | `0.1.25.33` | Shared v0.1.25 Redis event, delivery, and evidence records |
-| Dashboard | `0.1.25.89` | Current admin, runtime, and evidence views |
+| Runtime specification | `0.1.25.19` document revision | Protocol `v0.1.25` |
+| Governance specification | `0.1.25.48` | Governance `v0.1.25` |
+| Runtime server | `0.1.25.64` | Runtime specification `0.1.25.19` |
+| Admin server | `0.1.25.59` | Governance specification `0.1.25.48` |
+| Events service | `0.1.25.34` | Shared v0.1.25 Redis event, delivery, and evidence records |
+| Dashboard | `0.1.25.90` | Current admin, runtime, and evidence views |
 
 Client SDK and integration versions are listed in the [current version matrix](/changelog#current-versions). They can be upgraded independently unless their release notes require a newer server feature.
 
@@ -40,6 +40,7 @@ The table below consolidates current v0.1.25 changes that require deployment or 
 
 | When crossing | Required action |
 |---|---|
+| Runtime `<0.1.25.64` → `>=0.1.25.64` | **API key `scope_filter` is enforced.** Keys with a filter get `403 FORBIDDEN` for subjects outside it, including settling existing out-of-filter reservations and replaying their idempotency keys; list and balance reads omit those rows. Review filters with `GET /v1/admin/api-keys` before upgrading; enforcement cannot be disabled. Entries match exactly and case-sensitively against the lowercase scope path, so an uppercase entry matches nothing. Scoped keys holding sorted reservation-list cursors must restart from the first page. **Overage policy now inherits:** a reservation or event that omits `overage_policy` follows the deepest budget's `commit_overage_policy`, then the tenant default. Clients that need a specific policy must send it; numeric values return `400`. The Python and TypeScript SDKs' expired-commit fallback event omits the policy, so against a `REJECT` budget with insufficient funds it now returns `409 BUDGET_EXCEEDED`. |
 | Events service `<0.1.25.33` → `>=0.1.25.33` | Before rollout, if your Redis ACL restricts commands per key, grant the worker `HEXISTS` on `dispatch:send:members` and `ZSCORE` on `dispatch:recovery:staged`. Upgrading does not wake tenant deliveries an earlier version already stranded (deliveries stay `PENDING` while a `dispatch:ordering:tenant:{tenant}` list persists and nothing is sent); run `tools/repair/readmit-stranded-tenant-head.lua` once per affected list after every worker is upgraded. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.33) |
 | Events service `<0.1.25.32` → `>=0.1.25.32` | Verify the worker can run `EVAL` with every key the terminal scripts pass, `HGET` on the claim-owner hash, and the listed commands on each delivery, subscription, history and outbox key. A missing claim-owner permission stops finalization before any write. Redis 6 can retain partial writes after a permission denial. [Terminal delivery ACL checklist](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.32/OPERATIONS.md#redis-acl-for-terminal-delivery-writes) |
 | Events service `<0.1.25.31` → `>=0.1.25.31` | Stop senders running `0.1.25.30` or earlier before starting workers that persist retry checkpoints. Before rollback, let upgraded workers drain pending checkpoints with a writable retry queue. [Worker upgrade and rollback procedure](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.32/OPERATIONS.md#upgrading-dispatch-workers) |

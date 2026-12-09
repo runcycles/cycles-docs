@@ -9,7 +9,7 @@ head:
 
 # Rust Client Configuration Reference
 
-Complete reference for all configuration options in the `runcycles` Rust client. Targets `runcycles >= 0.3.2`. The async client is the default; the blocking variant is available behind a feature flag.
+Complete reference for all configuration options in the `runcycles` Rust client. Targets `runcycles >= 0.3.3`. The async client is the default; the blocking variant is available behind a feature flag.
 
 For the introductory walkthrough, see the [Rust Client Quickstart](/quickstart/getting-started-with-the-rust-client). For runtime error patterns, see [Error Handling in Rust](/how-to/error-handling-patterns-in-rust).
 
@@ -26,7 +26,7 @@ The `CyclesConfig` struct holds all client configuration. It can be constructed 
 
 ### Subject defaults
 
-These fields hold subject values that are stored on the config and available via `client.config()`. **They are not auto-applied to per-request subjects in 0.3.x** — see [Subject defaults: what they do (and don't)](#subject-defaults-what-they-do-and-don-t) below for the actual behavior.
+These fields hold subject values that are stored on the config and available via `client.config()`. From 0.3.3, `with_cycles()` fills any subject field the call leaves unset from them; `reserve()` and `create_reservation()` do not. See [Subject defaults: what they do (and don't)](#subject-defaults-what-they-do-and-don-t).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -174,9 +174,11 @@ The default `from_env()` is equivalent to `from_env_with_prefix("CYCLES_")`.
 
 ## Subject defaults: what they do (and don't)
 
-The subject fields on `CyclesConfig` (`tenant`, `workspace`, `app`, `workflow`, `agent`, `toolset`) are stored on the config and accessible via `client.config()`, but the high-level helpers in `runcycles` 0.3.x **do not automatically apply them** to the per-request `Subject`. Each `with_cycles()` / `client.reserve()` / `client.create_reservation()` call uses the `Subject` you pass in explicitly (or `Subject::default()` if you pass none).
+The subject fields on `CyclesConfig` (`tenant`, `workspace`, `app`, `workflow`, `agent`, `toolset`) are stored on the config and accessible via `client.config()`.
 
-If you want a single tenant applied to every request, build the subject once and reuse it:
+From 0.3.3, `with_cycles()` applies them: each field the call's subject leaves unset or empty is filled from the client config, so a client built with `.tenant("acme")` or `CYCLES_TENANT` needs no `.subject(...)` on every call. Fields set on the call win, and `dimensions` has no client default. In 0.3.2 and earlier, `with_cycles()` used only the call's subject, and a call without one failed validation before sending anything.
+
+`client.reserve()` and `client.create_reservation()` do not apply the defaults in any version: they send the `Subject` you pass in. For those, build the subject once and reuse it:
 
 ```rust
 use runcycles::models::Subject;
@@ -187,13 +189,11 @@ let subject = Subject {
     ..Default::default()
 };
 
-// Pass the same subject to every WithCyclesConfig / ReservationCreateRequest
+// Reuse the same subject for every ReservationCreateRequest
 let cfg = WithCyclesConfig::new(Amount::tokens(1_000))
     .action("llm.completion", "gpt-4o-mini")
     .subject(subject.clone());
 ```
-
-Future versions of the crate may wire the config's subject defaults into request subjects automatically; this reference will be updated when that lands.
 
 ## Custom `reqwest::Client`
 
@@ -227,7 +227,7 @@ For applications running in synchronous contexts (CLI tools, sync HTTP framework
 ```toml
 # Cargo.toml
 [dependencies]
-runcycles = { version = "0.3", features = ["blocking"] }
+runcycles = { version = "0.3.3", features = ["blocking"] }
 ```
 
 ```rust
@@ -251,7 +251,7 @@ The blocking client must not be called from inside a Tokio runtime (it will bloc
 | Method | Sets | Notes |
 |---|---|---|
 | `new(api_key, base_url)` | required fields | The constructor; both args are `impl Into<String>` |
-| `.tenant(s)` | config subject default | All subject methods accept `impl Into<String>`. Stored on the config but not auto-applied to request subjects — see [Subject defaults](#subject-defaults-what-they-do-and-don-t). |
+| `.tenant(s)` | config subject default | All subject methods accept `impl Into<String>`. Applied by `with_cycles()` from 0.3.3, not by `reserve()` / `create_reservation()` — see [Subject defaults](#subject-defaults-what-they-do-and-don-t). |
 | `.workspace(s)` | config subject default | |
 | `.app(s)` | config subject default | |
 | `.workflow(s)` | config subject default | |

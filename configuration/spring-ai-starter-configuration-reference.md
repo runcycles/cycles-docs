@@ -5,7 +5,7 @@ description: "Configure Cycles Spring AI chat and tool gates, token estimates, f
 
 # Spring AI Starter Configuration Reference
 
-This page is the complete configuration reference for `io.runcycles:cycles-spring-ai-starter` 0.4.0. The authoritative implementation is [`CyclesSpringAiProperties`](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/cycles-spring-ai-starter/src/main/java/io/runcycles/client/java/springai/autoconfigure/CyclesSpringAiProperties.java).
+This page is the complete configuration reference for `io.runcycles:cycles-spring-ai-starter` 0.4.1. The authoritative implementation is [`CyclesSpringAiProperties`](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/cycles-spring-ai-starter/src/main/java/io/runcycles/client/java/springai/autoconfigure/CyclesSpringAiProperties.java).
 
 The integration uses two property namespaces:
 
@@ -52,7 +52,7 @@ Wrapping the same call with both the Spring AI advisor and `@Cycles` creates two
 | `cycles.spring-ai.action-name` | String | `spring-ai-chat` | `action.name` recorded on chat reservations. |
 | `cycles.spring-ai.tool-action-kind` | String | `tool.call` | `action.kind` used by `CyclesToolCallback`-wrapped tools. |
 | `cycles.spring-ai.tool-action-name-prefix` | String | `spring-ai-tool:` | Prefix joined with the wrapped tool name, such as `spring-ai-tool:get_weather`. |
-| `cycles.spring-ai.fail-open` | Boolean | `false` | When `true`, reservation or commit transport/HTTP failures are logged and the model call proceeds. Explicit Cycles budget denials are always surfaced. |
+| `cycles.spring-ai.fail-open` | Boolean | `false` | When `true`, reservation or commit transport/HTTP failures are logged and the model call proceeds. Budget denials always throw `CyclesBudgetDeniedException` (for live `409` denials, from 0.4.1). |
 | `cycles.spring-ai.input-cost-per-token` | Long | `0` | Cost per prompt token in `estimate-unit`. Must be non-negative. Used for actual-cost commits when the provider returns token breakdowns. |
 | `cycles.spring-ai.output-cost-per-token` | Long | `0` | Cost per completion token in `estimate-unit`. Must be non-negative. Used for actual-cost commits when the provider returns token breakdowns. |
 | `cycles.spring-ai.estimate-from-prompt` | Boolean | `false` | Derives the reservation from estimated prompt tokens when at least one token rate is positive. Falls back to `default-estimate` when derivation is unavailable or returns zero. |
@@ -140,12 +140,14 @@ cycles:
 
 | Failure | `fail-open=false` | `fail-open=true` |
 |---|---|---|
-| Explicit `DENY` from Cycles | Throws `CyclesBudgetDeniedException` | Throws `CyclesBudgetDeniedException` |
-| Reservation transport or non-2xx failure | Fails the call | Logs and calls the model without a reservation |
+| Budget denial: a live `409` (`BUDGET_EXCEEDED`, `BUDGET_FROZEN`, `BUDGET_CLOSED`, `OVERDRAFT_LIMIT_EXCEEDED`, `DEBT_OUTSTANDING`, `TENANT_CLOSED`, or an unknown code) or a `DENY` decision | Throws `CyclesBudgetDeniedException` | Throws `CyclesBudgetDeniedException` |
+| Reservation transport or other non-2xx failure, including `409 IDEMPOTENCY_MISMATCH` | Fails the call | Logs and calls the model without a reservation |
 | Malformed successful reservation response | Fails the call | Logs and calls the model without a reservation |
 | Commit transport or non-2xx failure | Fails after model execution | Logs and returns the model result |
 | Model call failure | Releases the reservation best-effort, then propagates the model error | Same |
 | Stream error or cancellation | Releases the reservation best-effort | Same |
+
+Before 0.4.1, a live `409` denial took the non-2xx row: with `fail-open=true` the call ran with no reservation, and with `fail-open=false` it threw `IllegalStateException`. In 0.4.1, a `409` whose body cannot be decoded as JSON (truncated, or replaced by a proxy) is still reported as a transport error by `cycles-client-java-spring` 0.3.3, so under `fail-open=true` that call proceeds.
 
 Release failures are logged and left for reservation TTL recovery. `fail-open` is an availability tradeoff, not an observe-only mode: when it allows a call after a Cycles failure, that call is not protected by a live reservation.
 

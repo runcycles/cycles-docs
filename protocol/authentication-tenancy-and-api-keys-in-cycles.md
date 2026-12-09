@@ -168,24 +168,33 @@ If a request requires a permission the API key does not have, the governance ser
 
 Tenant keys are issued in the format `cyc_live_{random}` or `cyc_test_{random}`. Only the visible `key_prefix` (e.g., `cyc_live_abc123`) is returned for identification after creation — the full key secret is returned exactly once, at creation time, and is stored server-side only as a hash.
 
-## Scope filter (governance layer)
+## Scope filter
 
-API keys can optionally be restricted to specific scopes using a **scope filter**.
+API keys can optionally be restricted to specific scopes using a **scope filter**. It is set on the key through the governance API and enforced on both planes: by the admin server, and by the runtime server from `cycles-server` v0.1.25.64 (runtime spec revision 0.1.25.17). Earlier runtime releases ignored it.
 
 A scope filter is an array of scope segment patterns:
 
 ```json
-"scope_filter": ["workspace:eng", "agent:*"]
+"scope_filter": ["workspace:eng", "workspace:research"]
 ```
 
-When a scope filter is set on an API key:
+Matching works segment by segment on the canonical scope path:
 
-- operations are only permitted on scopes containing a matching segment
-- `"workspace:eng"` matches scopes like `tenant:acme/workspace:eng/agent:bot1` (exact segment match)
-- `"agent:*"` matches any scope containing an agent segment (wildcard match)
-- if no filter entry matches the requested scope, the server returns `403 FORBIDDEN`
+- `kind:value` matches a path segment exactly: `"workspace:eng"` matches `tenant:acme/workspace:eng/agent:bot1`.
+- `kind:*` matches any segment of that kind: `"agent:*"` matches any path with an agent segment.
+- Entries are alternatives: a path is permitted when **any** entry matches. `["workspace:eng", "agent:*"]` therefore permits every path with an agent segment, in any workspace.
+- Entries are compared exactly and case-sensitively with the lowercase canonical path, so an uppercase entry matches nothing. A bare `*`, `null` or blank entry also matches nothing.
 
-When scope filter is empty or not set, the key has unrestricted access within its tenant.
+On the runtime, a key with a scope filter:
+
+- can reserve (including dry runs), call `/v1/decide` and post events only when the request subject's scope path matches;
+- can get, commit, release and extend only reservations whose scope path matches;
+- gets `403 FORBIDDEN` otherwise, before any lifecycle error (an expired out-of-filter reservation returns `403`, not `409` or `410`) and before an idempotent replay is returned;
+- sees only matching rows from `GET /v1/reservations` and `GET /v1/balances`. Rows are filtered before paging, so a page can be shorter than `limit`.
+
+The check applies to the leaf scope; a permitted subject's reservation still debits its ancestor budgets. Requests made with the admin key on behalf of a tenant are not restricted, and the rule cannot be disabled by configuration.
+
+When the scope filter is empty or not set, the key has unrestricted access within its tenant.
 
 ## Practical implications
 

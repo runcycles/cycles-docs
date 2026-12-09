@@ -86,7 +86,7 @@ Or add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-runcycles = "0.3"
+runcycles = "0.3.3"
 tokio = { version = "1", features = ["full"] }
 ```
 

@@ -46,13 +46,16 @@ Each policy makes a different tradeoff between ledger accuracy and budget strict
 
 ### Resolution order
 
-When a reservation or event is created, the server resolves the overage policy in this order:
+When a reservation or event is created, the server resolves the overage policy in this order (runtime spec revision 0.1.25.19, `cycles-server` v0.1.25.64):
 
-1. **Request-level** `overage_policy` — if the client specifies one, it is used
-2. **Tenant default** `default_commit_overage_policy` — if the tenant has one configured via the Admin API
-3. **Hardcoded fallback** — `ALLOW_IF_AVAILABLE`
+1. **Request-level** `overage_policy` — if the client sends one, it is used. An explicit `null` counts as not sent, and a value that is not an exact policy name, such as a number, returns `400 INVALID_REQUEST`.
+2. **Budget level** `commit_overage_policy` — from the deepest budget, among the request's scopes in the request's unit, that sets one. A budget that leaves it unset inherits from the nearest ancestor budget that sets one.
+3. **Tenant default** `default_commit_overage_policy` — if the tenant has one configured via the Admin API.
+4. **Fallback** — `ALLOW_IF_AVAILABLE`.
 
-This means tenant administrators can set an org-wide default (e.g. `REJECT`) and individual requests can still override it.
+A reservation's policy is fixed when it is created and governs its commit. Governance policies can store a `commit_overage_policy`, but the runtime does not apply it yet.
+
+This means tenant administrators can set an org-wide default (e.g. `REJECT`), budgets can override it for their scope, and individual requests can still override both. Runtime releases before v0.1.25.64 skipped the budget level. A client that needs a specific policy must send it: the Python and TypeScript SDKs' fallback event after an expired commit omits the policy, so it inherits too.
 
 ### Step 0: the commit must be valid
 

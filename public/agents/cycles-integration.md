@@ -24,7 +24,7 @@ execution path.** Every rule below exists to prove or enforce that.
    - Python:      `runcycles` package, `@cycles` decorator
    - TypeScript:  `runcycles` package, `withCycles` HOF
    - Java/Spring: `cycles-client-java-spring`, `@Cycles` annotation
-   - Rust:        `runcycles` crate, `with_cycles()` (auto) or
+   - Rust:        `runcycles` crate 0.3.3+, `with_cycles()` (auto) or
                   `ReservationGuard` (manual / streaming)
 2. Read configuration from environment variables only:
    - `CYCLES_BASE_URL`
