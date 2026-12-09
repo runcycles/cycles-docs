@@ -23,8 +23,11 @@ npm install runcycles openai
 ```bash
 export CYCLES_BASE_URL="http://localhost:7878"
 export CYCLES_API_KEY="cyc_live_..."
+export CYCLES_TENANT="acme"   # the tenant your API key belongs to
 export OPENAI_API_KEY="sk-..."
 ```
+
+`CyclesConfig.fromEnv()` reads these variables. `withCycles` and `reserveForStream` take the subject's tenant from `CYCLES_TENANT` when a call doesn't set one; without it they throw before reserving.
 
 ::: tip 60-Second Quick Start
 ```typescript

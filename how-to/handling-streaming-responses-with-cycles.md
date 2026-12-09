@@ -17,6 +17,8 @@ With non-streaming calls, the `@cycles` decorator handles the full lifecycle aut
 
 ## The pattern
 
+Both samples build the client from environment variables (`CYCLES_BASE_URL`, `CYCLES_API_KEY` and `CYCLES_TENANT`) and pass no subject, so the reservation uses `CYCLES_TENANT`. Set it to the tenant your API key belongs to; without it, the client raises before reserving.
+
 ### Python
 
 Use `client.stream_reservation()`, a context manager that reserves budget on enter, auto-commits the actual cost on successful exit, and auto-releases on exception:

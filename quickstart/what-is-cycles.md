@@ -60,6 +60,8 @@ Cycles enforces a budget decision before the instrumented LLM calls, tool invoca
 
 If an applicable budget is exhausted, a live reservation is **rejected before the protected action executes**.
 
+The samples read `CYCLES_BASE_URL`, `CYCLES_API_KEY` and `CYCLES_TENANT` (the tenant your API key belongs to) from the environment; the reservation is made for that tenant.
+
 ::: code-group
 ```python [Python]
 from runcycles import CyclesClient, CyclesConfig, cycles, set_default_client

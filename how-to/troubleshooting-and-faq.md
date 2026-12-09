@@ -185,6 +185,20 @@ const config = new CyclesConfig({
 
 ## SDK-specific issues
 
+### Python / TypeScript: "Subject must have at least one standard field"
+
+**Symptom:** A guarded call fails before anything reaches the server, with `ValueError` (Python) or `Error` (TypeScript): `Subject must have at least one standard field (tenant, workspace, app, workflow, agent, or toolset)`.
+
+**Cause:** The call sets no subject field, so the client fills the subject from its config, and the config has none either. `CyclesConfig.from_env()` / `CyclesConfig.fromEnv()` read the tenant from `CYCLES_TENANT`; if that variable is unset, the subject is empty.
+
+**Fix:** Set `CYCLES_TENANT` to the tenant your API key belongs to (or pass `tenant` when building `CyclesConfig`):
+
+```bash
+export CYCLES_TENANT="acme"
+```
+
+A different tenant from the key's is rejected by the server with `403 FORBIDDEN` (see "FORBIDDEN (403) — tenant mismatch" above).
+
 ### Python: decorator not working with async functions
 
 **Symptom:** The `@cycles` decorator doesn't seem to work with `async def` functions.

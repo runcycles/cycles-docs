@@ -28,6 +28,14 @@ This guide shows Python and TypeScript. For Spring Boot, equivalent patterns use
 
 Start by deploying the Cycles stack and using the **decide endpoint** as a side-channel to observe what budget decisions would be made without blocking any calls.
 
+The samples read the connection settings from the environment. `CYCLES_TENANT` must be the tenant your API key belongs to: the decide request uses it as the subject, and because the samples swallow errors, a missing tenant would fail every check silently.
+
+```bash
+export CYCLES_BASE_URL="http://localhost:7878"
+export CYCLES_API_KEY="cyc_live_..."
+export CYCLES_TENANT="acme"
+```
+
 ::: warning Important
 The `dry_run` flag on the `@cycles` decorator / `withCycles` HOF skips executing the wrapped function entirely (it returns a `DryRunResult` instead). For shadow observation where your existing code still runs, use the `decide` endpoint separately.
 :::

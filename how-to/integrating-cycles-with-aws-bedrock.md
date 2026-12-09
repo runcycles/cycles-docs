@@ -19,6 +19,14 @@ This guide shows how to add budget governance to AWS Bedrock model invocations u
 npm install runcycles @aws-sdk/client-bedrock-runtime
 ```
 
+```bash
+export CYCLES_BASE_URL="http://localhost:7878"
+export CYCLES_API_KEY="cyc_live_..."
+export CYCLES_TENANT="acme"   # the tenant your API key belongs to
+```
+
+`CyclesConfig.fromEnv()` reads these variables. `withCycles` and `reserveForStream` take the subject's tenant from `CYCLES_TENANT` when a call doesn't set one; without it they throw before reserving.
+
 ## Non-streaming calls with `withCycles`
 
 For non-streaming `InvokeModel` calls, use the `withCycles` higher-order function. The example intentionally uses Amazon Bedrock's platform-specific Claude Sonnet 4 model ID, which AWS currently classifies as legacy in some regions with an October 14, 2026 end-of-life date. Confirm availability in your region and replace the ID with a supported Bedrock model before deploying.
