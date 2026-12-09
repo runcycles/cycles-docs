@@ -32,7 +32,7 @@ Do:
    - Python:        `runcycles` package, `@cycles` decorator
    - TypeScript:    `runcycles` package, `withCycles` HOF
    - Java/Spring:   `cycles-client-java-spring`, `@Cycles` annotation
-   - Rust:          `runcycles` crate, `with_cycles()` (auto) or
+   - Rust:          `runcycles` crate 0.3.3+, `with_cycles()` (auto) or
                     `ReservationGuard` (manual / streaming)
 4. Read configuration from environment:
    - CYCLES_BASE_URL   (e.g. http://localhost:7878)
@@ -245,7 +245,7 @@ public class SummaryService {
 ```
 
 ```rust [Rust]
-// Cargo.toml: runcycles = "0.3"
+// Cargo.toml: runcycles = "0.3.3"
 // env: CYCLES_BASE_URL, CYCLES_API_KEY, CYCLES_TENANT
 use runcycles::{
     with_cycles, CyclesClient, CyclesConfig, Error, WithCyclesConfig,

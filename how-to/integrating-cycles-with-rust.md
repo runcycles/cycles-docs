@@ -18,7 +18,7 @@ Same protocol as the Python, TypeScript, and Spring Boot clients, so the same Cy
 ```toml
 # Cargo.toml
 [dependencies]
-runcycles = "0.3"
+runcycles = "0.3.3"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -58,7 +58,7 @@ async fn main() -> Result<(), runcycles::Error> {
 }
 ```
 
-`with_cycles` handles the full lifecycle: reserve → execute → commit on success, release on error.
+`with_cycles` handles the full lifecycle: reserve → execute → commit on success, release on error. From 0.3.3 it fills any subject field the call leaves unset from the client config, so `CYCLES_TENANT` is enough here; with 0.3.2 or earlier, set `.subject(...)` on every call.
 
 ## Three integration levels
 
@@ -324,7 +324,7 @@ Enable with:
 
 ```toml
 [dependencies]
-runcycles = { version = "0.3", features = ["blocking"] }
+runcycles = { version = "0.3.3", features = ["blocking"] }
 ```
 
 ## Error handling

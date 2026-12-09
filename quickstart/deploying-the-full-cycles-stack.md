@@ -52,7 +52,7 @@ services:
       timeout: 3s
       retries: 5
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.58
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.59
     ports: ["7979:7979"]
     environment:
       REDIS_HOST: redis
@@ -65,7 +65,7 @@ services:
     depends_on:
       redis: { condition: service_healthy }
   cycles-server:
-    image: ghcr.io/runcycles/cycles-server:0.1.25.62
+    image: ghcr.io/runcycles/cycles-server:0.1.25.64
     ports: ["7878:7878"]
     environment:
       REDIS_HOST: redis
@@ -82,7 +82,7 @@ services:
       redis: { condition: service_healthy }
   # Optional: webhook event delivery and evidence signing worker
   cycles-events:
-    image: ghcr.io/runcycles/cycles-server-events:0.1.25.33
+    image: ghcr.io/runcycles/cycles-server-events:0.1.25.34
     environment:
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -222,7 +222,7 @@ services:
       retries: 5
 
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.58
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.59
     ports:
       - "7979:7979"
     environment:
@@ -238,7 +238,7 @@ services:
         condition: service_healthy
 
   cycles-server:
-    image: ghcr.io/runcycles/cycles-server:0.1.25.62
+    image: ghcr.io/runcycles/cycles-server:0.1.25.64
     ports:
       - "7878:7878"
     environment:
@@ -263,7 +263,7 @@ services:
   # and the worker-only EVIDENCE_SIGNING_PRIVATE_KEY_HEX are configured.
   # Docs: https://runcycles.io/quickstart/deploying-the-events-service
   # cycles-events:
-  #   image: ghcr.io/runcycles/cycles-server-events:0.1.25.33
+  #   image: ghcr.io/runcycles/cycles-server-events:0.1.25.34
   #   # No public inbound port is required. Add "9980:9980" only for local
   #   # management inspection; keep it internal in production.
   #   environment:
@@ -287,7 +287,7 @@ docker compose up -d
 ```
 
 ::: tip Version pinning
-The examples above pin the current compatible images: admin `0.1.25.58`, server `0.1.25.62`, and events `0.1.25.33`. Check the [current version matrix](/changelog#current-versions) before deploying. Admin, runtime, and events ship on independent release cadences, but some releases must be upgraded together; check the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix) before changing one pin.
+The examples above pin the current compatible images: admin `0.1.25.59`, server `0.1.25.64`, and events `0.1.25.34`. Check the [current version matrix](/changelog#current-versions) before deploying. Admin, runtime, and events ship on independent release cadences, but some releases must be upgraded together; check the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix) before changing one pin.
 :::
 
 Verify all services are healthy:
@@ -549,7 +549,7 @@ Add the dependency:
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-client-java-spring</artifactId>
-    <version>0.3.2</version>
+    <version>0.3.3</version>
 </dependency>
 ```
 

@@ -15,6 +15,8 @@ When your Rust async AI agent hits a budget limit, runs out of tokens, or sees a
 See [Error Handling in Python](/how-to/error-handling-patterns-in-python) or [TypeScript](/how-to/error-handling-patterns-in-typescript) for equivalent patterns, or the [general Error Handling Patterns](/how-to/error-handling-patterns-in-cycles-client-code) for language-agnostic concepts.
 :::
 
+The samples assume `runcycles` 0.3.3 or later and a client built with `CyclesClient::new(CyclesConfig::from_env()?)` with `CYCLES_TENANT` set: from 0.3.3, `with_cycles()` fills the subject from the client config. With 0.3.2 or earlier, add `.subject(...)` to each `WithCyclesConfig`.
+
 ## Error enum
 
 The `runcycles` crate uses a single `Error` enum (not a trait-object hierarchy):
