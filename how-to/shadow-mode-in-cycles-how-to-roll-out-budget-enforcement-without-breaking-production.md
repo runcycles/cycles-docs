@@ -62,7 +62,7 @@ Cycles' standard budget hierarchy is `tenant → workspace → app → workflow 
 
 Shadow mode only works if your existing code keeps running. Don't use the `dry_run` / `dryRun` option of the `@cycles` decorator, `withCycles` or the `@Cycles` annotation for it. With that option set, the wrapper sends a dry-run reservation and returns a dry-run result **instead of calling your function**, and a would-deny decision raises the client's denial exception. A production call wrapped that way stops running.
 
-Instead, send the dry-run reservation as a side call, log the response, then make the unchanged call. The check must never block or fail the request. The samples take the subject from the client configuration, so set the tenant your API key belongs to (`CYCLES_TENANT`, or `cycles.tenant` in Spring) next to the base URL and API key; with no subject field set, every check returns `400 INVALID_REQUEST`. Each check is tagged with an application call ID: log the same ID with the call's actual usage so you can join the two.
+Instead, queue the dry-run reservation as a background side call and make the unchanged call right away; the check logs the response when it completes. The check must never block or fail the request. A queued check sees the ledger when the server evaluates it, so live reservations made while it waits can change its decision. The samples take the subject from the client configuration, so set the tenant your API key belongs to (`CYCLES_TENANT`, or `cycles.tenant` in Spring) next to the base URL and API key; with no subject field set, every check returns `400 INVALID_REQUEST`. Each check is tagged with an application call ID: log the same ID with the call's actual usage so you can join the two.
 
 ::: code-group
 ```python [Python]
@@ -272,7 +272,7 @@ Each sample runs the check in the background with a fixed limit on pending check
 Send the same subject, action and estimate the enforced call will use, or the shadow data won't predict enforcement. Keep these limits in mind when reading the results:
 
 - **Dry runs consume nothing.** Each check sees the ledger as it is now, so a run whose calls each fit but together exceed the budget never shows a `DENY`: each check returns `ALLOW`, or `ALLOW_WITH_CAPS` where the scope has caps configured, so dry runs miss denials caused by cumulative spend. Per-run or per-tenant totals of estimates and actual usage are a useful screen. Telling exactly which call enforcement would have denied means replaying each scope's holds in order, which needs more than the samples log: for every call, its start time, scopes, estimate and unit (recorded before the check is queued), and its end time and outcome, including failures.
-- **Missing budgets.** If no scope in the subject's path has a budget, the dry run returns `decision: DENY` with `reason_code: BUDGET_NOT_FOUND`. A budget that exists only in another unit can return `400 UNIT_MISMATCH` instead.
+- **Missing budgets.** Once tenant-status checks pass (a fresh dry run for a closed tenant returns `decision: DENY` with `reason_code: TENANT_CLOSED`), if no scope in the subject's path has a budget, the dry run returns `decision: DENY` with `reason_code: BUDGET_NOT_FOUND`. A budget that exists only in another unit can return `400 UNIT_MISMATCH` instead.
 - **Actual usage.** A dry run creates no reservation to commit, so log the call's actual usage next to the shadow response.
 
 ## What shadow mode is not
