@@ -8,6 +8,7 @@ from time import monotonic
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from unittest.mock import patch
 from uuid import uuid4
 
 
@@ -170,7 +171,10 @@ class BookingService:
                     result = self.inventory.place(op, flight, lose_reply)
                 except TimeoutError:
                     return "pending"
-            self.ledger.settle(op, entry.rid, "commit" if result == "placed" else "release")
+            try:
+                self.ledger.settle(op, entry.rid, "commit" if result == "placed" else "release")
+            except TimeoutError:
+                return "pending"
             entry.result = result
             return result
 
@@ -210,10 +214,35 @@ def main():
     if service.place("second", "evening", lose_reply=True) != "pending":
         raise RuntimeError("Expected pending response")
     snapshot("lost reply", (1, 2, 3, 1, 1), "evening")
-    if service.place("second", "evening") != "placed":
-        raise RuntimeError("Lookup failed to recover the accepted hold")
-    snapshot("retry", (1, 2, 3, 2, 0), "evening")
     inventory.cancel("second")
+    snapshot("cancel while pending", (0, 2, 3, 1, 1), "empty")
+
+    # Discard the first successful settlement response at the booking boundary.
+    # Both this commit and the recovery replay go to the real Cycles server.
+    transport = request
+    commits = []
+
+    def drop_first_commit_reply(url, headers, body=None):
+        response = transport(url, headers, body)
+        if url.endswith("/commit"):
+            if response.get("status") != "COMMITTED" or response.get("charged") != ONE:
+                raise RuntimeError(f"Unexpected commit response for {url}: {response}")
+            commits.append((url, body.copy()))
+            if len(commits) == 1:
+                raise TimeoutError("Cycles committed the point, then its reply was lost")
+        return response
+
+    with patch(f"{__name__}.request", side_effect=drop_first_commit_reply):
+        if service.place("second", "evening") != "pending":
+            raise RuntimeError("Expected pending settlement")
+        snapshot("lost commit reply", (0, 2, 3, 2, 0), "empty")
+        if service.place("second", "evening") != "placed":
+            raise RuntimeError("Lookup failed to recover the original placement")
+    expected_commit = (f"{RUNTIME}/reservations/{service.operations['second'].rid}/commit",
+                       {"idempotency_key": "second-commit", "actual": ONE})
+    if commits != [expected_commit, expected_commit]:
+        raise RuntimeError(f"Expected two identical commits for the evening hold, got {commits}")
+    snapshot("commit replay", (0, 2, 3, 2, 0), "empty")
     if service.place("third", "morning") != "placed":
         raise RuntimeError("Third placement should succeed")
     inventory.cancel("third")
