@@ -86,7 +86,7 @@ Or add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-runcycles = "0.4.0"
+runcycles = "0.5.0"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -310,7 +310,7 @@ let resp = client.create_event( // [!code focus]
 
 When the reservation decision comes back, each API level handles it:
 
-- **`with_cycles()`** — returns `Err(Error::BudgetExceeded)` on DENY. Closure never runs. It returns the same error if the final commit is rejected after the closure ran with `409 BUDGET_EXCEEDED` or `OVERDRAFT_LIMIT_EXCEEDED` (a commit rejected with `409 TENANT_CLOSED`, for example, arrives as `Error::Api` instead), so check whether the closure started before falling back ([details](/how-to/error-handling-patterns-in-rust#handling-deny-decisions)).
+- **`with_cycles()`** — returns `Err(Error::BudgetExceeded)` on DENY. Closure never runs. From 0.5.0, a commit that fails after the closure ran returns `Error::SettlementFailed` instead, so a `BudgetExceeded` is always a denial and safe to fall back on. In 0.4.x the commit error came back unwrapped ([details](/how-to/error-handling-patterns-in-rust#handling-deny-decisions)).
 - **`ReservationGuard`** — `client.reserve()` returns `Err(Error::BudgetExceeded)` on DENY.
 - **Low-level** — `resp.decision` can be checked directly.
 
@@ -410,21 +410,18 @@ guard.commit(CommitRequest::builder().actual(Amount::tokens(100)).build()).await
 ```rust
 use runcycles::Error;
 
-let mut ran = false;
 match with_cycles(&client, WithCyclesConfig::new(Amount::tokens(999_999_999))
     .action("llm.completion", "gpt-4o")
     .subject(Subject { tenant: Some("acme-corp".into()), ..Default::default() }),
-    |_ctx| {
-        ran = true;
-        async move { Ok(("".to_string(), Amount::tokens(0))) }
-    },
+    |_ctx| async move { Ok(("".to_string(), Amount::tokens(0))) },
 ).await {
     Ok(_) => println!("Success"),
     // Denied before the closure ran: safe to fall back
-    Err(Error::BudgetExceeded { message, .. }) if !ran => { // [!code focus]
+    Err(Error::BudgetExceeded { message, .. }) => { // [!code focus]
         println!("Budget exhausted: {message} — using fallback");
     }
-    // Includes a commit rejected after the closure ran: reconcile, don't redo
+    // The closure ran, then the commit failed (0.5.0+): reconcile, don't redo
+    Err(e @ Error::SettlementFailed { .. }) => println!("Settlement failed: {e}"),
     Err(e) => println!("Error: {e}"),
 }
 ```

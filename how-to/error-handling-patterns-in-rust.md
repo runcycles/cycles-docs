@@ -15,7 +15,7 @@ When your Rust async AI agent hits a budget limit, runs out of tokens, or sees a
 See [Error Handling in Python](/how-to/error-handling-patterns-in-python) or [TypeScript](/how-to/error-handling-patterns-in-typescript) for equivalent patterns, or the [general Error Handling Patterns](/how-to/error-handling-patterns-in-cycles-client-code) for language-agnostic concepts.
 :::
 
-The samples assume `runcycles` 0.4.0 or later (for the `code` field on `Error::BudgetExceeded` and the overdraft and debt helpers; the other samples also work on 0.3.3+) and a client built with `CyclesClient::new(CyclesConfig::from_env()?)` with `CYCLES_TENANT` set: from 0.3.3, `with_cycles()` fills the subject from the client config. With 0.3.2 or earlier, add `.subject(...)` to each `WithCyclesConfig`.
+The samples assume `runcycles` 0.5.0 or later: they rely on `Error::SettlementFailed` to keep a commit failure after the work out of the `BudgetExceeded` fallback arms (0.4.x returned the commit error unwrapped; see [Handling DENY decisions](#handling-deny-decisions)), and on the `code` field on `Error::BudgetExceeded` from 0.4.0. and a client built with `CyclesClient::new(CyclesConfig::from_env()?)` with `CYCLES_TENANT` set: from 0.3.3, `with_cycles()` fills the subject from the client config. With 0.3.2 or earlier, add `.subject(...)` to each `WithCyclesConfig`.
 
 ## Error enum
 
@@ -27,6 +27,7 @@ Error
 ├── Api { status, code, message, … } — server returned an error response
 ├── BudgetExceeded { code, message, … } — budget denial (HTTP 409 or a reserve DENY)
 ├── CommitPending { reservation_id, last_error } — settlement is durably queued
+├── SettlementFailed { reservation_id, commit_error } — with_cycles() work ran, then the commit failed (0.5.0+)
 ├── CommitRecoveryFailed { … }       — expired-commit fallback failed; spend unconfirmed, reconcile
 ├── Deserialization(serde_json::Error) — response body parse failure
 ├── Config(String)                    — invalid client configuration
@@ -56,6 +57,8 @@ fn handle(err: &Error) {
     err.request_id();
     // Option<ErrorCode> — parsed error code
     err.error_code();
+    // Option<&Error> — the commit error inside a SettlementFailed (0.5.0+)
+    err.settlement_error();
 }
 ```
 
@@ -63,7 +66,9 @@ fn handle(err: &Error) {
 
 When a reservation is denied, `with_cycles()` returns `Err(Error::BudgetExceeded { .. })`. The guarded closure does not execute.
 
-`with_cycles()` returns the same error when the final commit is rejected after the closure ran with `409 BUDGET_EXCEEDED` or `OVERDRAFT_LIMIT_EXCEEDED` (a commit rejected with `409 TENANT_CLOSED`, for example, arrives as `Error::Api` instead). The work has then happened and been paid for, so retrying or falling back would pay twice and hide a settlement that needs reconciling. Set a flag when the closure starts, as below, to tell the two cases apart.
+From 0.5.0, if the closure returned and the final commit then fails, `with_cycles()` returns `Error::SettlementFailed`, with the commit error inside (`settlement_error()`). The work has happened and been paid for, so don't retry or fall back. A `BudgetExceeded` from `with_cycles()` therefore always means the reservation was denied.
+
+In 0.4.x, `with_cycles()` returned the commit error itself, so a commit rejected with `409 BUDGET_EXCEEDED` or `OVERDRAFT_LIMIT_EXCEEDED` looked like a denial. On those versions, set a flag in the closure (`let mut ran = false;` and `ran = true;` before its `async move`) and only fall back on `BudgetExceeded` when it is still `false`.
 
 ### Basic catch
 
@@ -74,24 +79,21 @@ let config = WithCyclesConfig::new(Amount::tokens(1000))
     .action("llm.completion", "gpt-4o");
 
 // with_cycles runs the closure only after the reservation succeeds
-let mut work_ran = false;
-let result = with_cycles(&client, config, |ctx| {
-    work_ran = true;
-    async move {
-        let response = call_llm(&prompt).await?;
-        let actual = Amount::tokens(42);
-        Ok((response, actual))
-    }
+let result = with_cycles(&client, config, |ctx| async move {
+    let response = call_llm(&prompt).await?;
+    let actual = Amount::tokens(42);
+    Ok((response, actual))
 }).await;
 
 match result {
     Ok(response) => println!("Success: {response}"),
     // Reservation denied: nothing ran
-    Err(Error::BudgetExceeded { message, .. }) if !work_ran => {
+    Err(Error::BudgetExceeded { message, .. }) => {
         println!("Budget exceeded: {message}");
         // Fall back to cheaper model or cached response
     }
-    // Includes a commit rejected after the work ran
+    // The work ran and was paid for; settling it failed (0.5.0+)
+    Err(e @ Error::SettlementFailed { .. }) => return Err(e.into()),
     Err(e) => return Err(e.into()),
 }
 ```
@@ -100,16 +102,16 @@ The closure receives a `GuardContext` (with `decision`, `caps`, `reservation_id`
 
 ### With retry delay
 
-The server may include a suggested retry delay. Act on it only for a denied reservation (`work_ran` from the example above is `false`):
+The server may include a suggested retry delay:
 
 ```rust
 match result {
-    Err(Error::BudgetExceeded { retry_after: Some(delay), .. }) if !work_ran => {
+    Err(Error::BudgetExceeded { retry_after: Some(delay), .. }) => {
         println!("Budget exceeded. Retrying in {delay:?}");
         tokio::time::sleep(delay).await;
         // Retry the operation
     }
-    Err(Error::BudgetExceeded { .. }) if !work_ran => {
+    Err(Error::BudgetExceeded { .. }) => {
         // No retry hint — degrade immediately
         fallback_response()
     }
@@ -126,19 +128,15 @@ let premium = WithCyclesConfig::new(Amount::tokens(2000))
     .action("llm.completion", "gpt-4o");
 
 // with_cycles runs the closure only after the reservation succeeds
-let mut premium_ran = false;
-let result = with_cycles(&client, premium, |_ctx| {
-    premium_ran = true;
-    async move {
-        let r = call_llm_gpt4o(prompt).await?;
-        Ok((r, Amount::tokens(1800)))
-    }
+let result = with_cycles(&client, premium, |_ctx| async move {
+    let r = call_llm_gpt4o(prompt).await?;
+    Ok((r, Amount::tokens(1800)))
 }).await;
 
 let response = match result {
     Ok(r) => r,
     // Reservation denied: the premium call never ran, so try the cheaper model
-    Err(Error::BudgetExceeded { .. }) if !premium_ran => {
+    Err(Error::BudgetExceeded { .. }) => {
         // Try cheaper model with lower estimate
         let budget = WithCyclesConfig::new(Amount::tokens(500))
             .action("llm.completion", "gpt-4o-mini");
@@ -147,8 +145,8 @@ let response = match result {
             Ok((r, Amount::tokens(300)))
         }).await?
     }
-    // Includes a budget error from the final commit: the premium call
-    // already ran and its spend needs reconciling, so don't pay again
+    // Includes SettlementFailed: the premium call already ran and its
+    // spend needs reconciling, so don't pay again
     Err(e) => return Err(e.into()),
 };
 ```
@@ -300,24 +298,27 @@ use runcycles::{with_cycles, WithCyclesConfig, Error, models::{Amount, ErrorCode
 let config = WithCyclesConfig::new(Amount::tokens(1000))
     .action("llm.completion", "gpt-4o");
 
-let mut work_ran = false;
-let result = with_cycles(&client, config, |ctx| {
-    work_ran = true;
-    async move {
-        let value = do_work().await?;
-        Ok((value, Amount::tokens(800)))
-    }
+let result = with_cycles(&client, config, |ctx| async move {
+    let value = do_work().await?;
+    Ok((value, Amount::tokens(800)))
 }).await;
 
 match result {
     Ok(value) => Ok(value),
 
-    // The work ran, so this error came from the closure itself (Validation)
-    // or from settling it. Don't fall back or rerun the work: that pays
-    // twice. Only CommitPending means the SDK kept the settlement for
-    // replay; any other settlement failure needs reconciling.
-    Err(e) if work_ran => {
-        tracing::error!("Failed after the work ran: {e}");
+    // The work ran, then settling it failed (0.5.0+). Don't fall back or
+    // rerun the work: that pays twice. Only an inner CommitPending means
+    // the SDK kept the settlement for replay; anything else needs
+    // reconciling.
+    Err(Error::SettlementFailed { reservation_id, commit_error }) => {
+        tracing::error!("Settlement of {reservation_id} failed after the work ran: {commit_error}");
+        Err(Error::SettlementFailed { reservation_id, commit_error })
+    }
+
+    // An invalid request, or the closure failed — possibly after paid work
+    // (for example a response that didn't parse). Don't retry blindly.
+    Err(e @ Error::Validation(_)) => {
+        tracing::error!("Invalid request or closure failure: {e}");
         Err(e)
     }
 
@@ -371,9 +372,9 @@ use serde_json::json;
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         match &self.error {
-            // Only a denied reservation: the work never ran, so the client
-            // can safely retry later
-            Error::BudgetExceeded { retry_after, .. } if !self.work_ran => {
+            // A denied reservation: the work never ran, so the client can
+            // safely retry later
+            Error::BudgetExceeded { retry_after, .. } => {
                 let retry_secs = retry_after
                     .map(|d| d.as_secs().to_string())
                     .unwrap_or_else(|| "60".to_string());
@@ -387,8 +388,9 @@ impl IntoResponse for AppError {
 
             // Debt and overdraft denials also arrive as Error::BudgetExceeded
             // and are handled by the arm above; match on its `code` field
-            // (0.4.0+) to answer them differently. A commit rejected after
-            // the work ran falls through to here: don't invite a retry.
+            // (0.4.0+) to answer them differently. SettlementFailed (the work
+            // ran, then the commit failed) falls through to here: don't
+            // invite a retry.
             // Remaining errors:
             _ => {
                 (
@@ -400,11 +402,11 @@ impl IntoResponse for AppError {
     }
 }
 
-// Build with the `work_ran` flag from the with_cycles call
-// (see "Handling DENY decisions" above)
+// Build only from with_cycles() errors on runcycles 0.5.0+. A direct
+// ReservationGuard::commit() can return BudgetExceeded after paid work, and so
+// can with_cycles() on 0.4.x; neither should become a 429 inviting a retry.
 struct AppError {
     error: Error,
-    work_ran: bool,
 }
 ```
 
@@ -413,14 +415,14 @@ struct AppError {
 | Error | Retryable? | Action |
 |---|---|---|
 | `BudgetExceeded` (409) on a denied reservation | No (`is_retryable()` is `false`) | Budget may free up later. Treat `retry_after` as a hint for your own retry schedule, or degrade. |
-| `BudgetExceeded` (409) from the final commit, after the work ran | No | Don't retry or fall back: the work was paid for. Reconcile the spend. |
+| `SettlementFailed` (0.5.0+) | No (`is_retryable()` is `false`) | The `with_cycles()` work ran, then the commit failed. Don't retry or fall back: the work was paid for. If `settlement_error()` is `CommitPending`, the SDK queued it. For a commit rejection such as `409 BUDGET_EXCEEDED` (not a denial, despite the variant), reconcile `reservation_id`. For other errors, follow that error's settlement guidance below. In 0.4.x the commit error arrived unwrapped, so a commit-time `409 BUDGET_EXCEEDED` looked like a denial. |
 | `BudgetExceeded` with `code` `DebtOutstanding` (409 `DEBT_OUTSTANDING`) | Wait | Requires an operator to repay the debt. Before 0.4.0, `code` didn't exist and `error_code()` reported `BudgetExceeded`; only the message told them apart. |
 | `BudgetExceeded` with `code` `OverdraftLimitExceeded` (409 `OVERDRAFT_LIMIT_EXCEEDED`) | Wait | Requires operator intervention. Same pre-0.4.0 caveat. |
 | `CommitPending` | Replay queued | Do not compensate with a new key; drain or allow startup replay. Replay posts with the original key; for a record in event mode, an event older than the 7-day event idempotency window can charge twice if the first attempt applied, so check the ledger before replaying old records. |
 | `Api` with `ReservationExpired` (410) | No | Guard commit recovers automatically. A low-level commit that fails this way after billable work: record the known spend as an event with the commit's idempotency key (within the 7-day event idempotency window; after that, check the ledger first). A 410 from release or extend needs no event. |
 | `Api` with `ReservationFinalized` (409) | No | Committed or released. Check `get_reservation()`; if it was released after the work ran, record the spend with `create_event()` under one persisted idempotency key reused on every attempt (within the 7-day event idempotency window; after that, check the ledger first). |
 | `Api` with 5xx | Yes, before the work ran | Retry with exponential backoff. After the work ran, don't rerun it. Unless the error came wrapped in `CommitPending`, nothing is queued for replay: retry the settlement with its original request and key, or reconcile. Stop retrying and reconcile if same-key retries keep failing (an event's original response may be unrecoverable) or the 7-day event idempotency window has passed. |
-| `Transport` | Yes, before the work ran | Same as 5xx. With journaling off, a lost commit response surfaces here after the work ran: reconcile. |
+| `Transport` | Yes, before the work ran | Same as 5xx. With journaling off, a lost commit response after the work ran surfaces as this error (inside `SettlementFailed` from `with_cycles()` 0.5.0+): reconcile. |
 | `CommitRecoveryFailed` | No | The expired-commit fallback event failed and no durable record remains. The spend is unconfirmed (the event may have applied with its response lost): check the ledger, or retry the event with its original idempotency key within the server's 7-day event idempotency window; after that, check the ledger first. A fresh key can charge twice. |
 | `Deserialization` | No | Usually a bug — report. From a commit or event it can also mean the response was cut off after the server applied it: retry the settlement with its original key (for an event, within the 7-day event idempotency window), or reconcile. |
 | `Config` | No | Fix configuration before startup. |

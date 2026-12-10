@@ -18,7 +18,7 @@ Same protocol as the Python, TypeScript, and Spring Boot clients, so the same Cy
 ```toml
 # Cargo.toml
 [dependencies]
-runcycles = "0.4.0"
+runcycles = "0.5.0"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -324,7 +324,7 @@ Enable with:
 
 ```toml
 [dependencies]
-runcycles = { version = "0.4.0", features = ["blocking"] }
+runcycles = { version = "0.5.0", features = ["blocking"] }
 ```
 
 ## Error handling
