@@ -23,7 +23,7 @@ American Airlines permits one held trip per destination and timeframe and says i
 
 ## Where Muse, Dots, and Grok Bot meet the booking service
 
-Meta gives travel booking as an example of work Muse can do with oversight. Muse can open a browser, fill out forms, and keep working after the user closes the app. A request for the morning flight might arrive while the traveler is already asking a colleague to hold the afternoon one. [Meta’s guide to Muse](https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/)
+Meta gives travel booking as an example of work Muse can do with oversight. Muse can open a browser, fill out forms, and keep working after the user closes the app. A request for the morning flight might arrive while the traveler’s work assistant is requesting the afternoon one. [Meta’s guide to Muse](https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/)
 
 OpenAI lets admins choose the tools available to Dots and uses a separate agent to check actions that require review. Grok Bot’s guide gives dinner reservations as an example of work its cloud computer can do. An assistant can check that a booking follows instructions. To find out whether another assistant already holds a flight for the same traveler, it needs the booking service’s records. [Dots for Business](https://openai.com/business/dots/) · [Grok Bot overview](https://docs.grok.com/grok-bot/overview) · [Where Cycles fits with Grok Bot](/blog/grok-bot-runtime-authority)
 
@@ -34,7 +34,7 @@ In the drill, a simulated web form and API share one booking handler. Both ident
 | Rule in the drill | What uses up the allowance? | What happens on cancellation? |
 | --- | --- | --- |
 | **One active hold** per traveler, destination, and travel window | The inventory service atomically claims the slot. A competing request finds it occupied. | The slot opens for another flight. In production, confirmed provider expiry can also free it. |
-| **Three successful placements** per traveler per UTC admission day | The handler reserves one caller-assigned `RISK_POINTS` unit before dispatch and commits it when the provider confirms placement. | The point stays spent. The traveler has already used that opportunity to hold inventory. |
+| **Three successful placements** per traveler per UTC admission day | The handler reserves one caller-assigned `RISK_POINTS` unit before dispatch and commits it when the provider confirms placement. | A successful placement still costs one point after cancellation, even if its charge is pending. |
 
 Three is our illustrative daily allowance. After three cancellations, the traveler can search for another flight and see an empty itinerary. They have still used all three placements. [Assigning risk points to agent tools](/how-to/assigning-risk-points-to-agent-tools)
 
