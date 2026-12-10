@@ -230,7 +230,7 @@ For applications running in synchronous contexts (CLI tools, sync HTTP framework
 ```toml
 # Cargo.toml
 [dependencies]
-runcycles = { version = "0.3.3", features = ["blocking"] }
+runcycles = { version = "0.4.0", features = ["blocking"] }
 ```
 
 ```rust
