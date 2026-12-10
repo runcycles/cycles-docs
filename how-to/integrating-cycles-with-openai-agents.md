@@ -16,6 +16,8 @@ This guide shows how to add budget governance to [OpenAI Agents SDK](https://git
 pip install runcycles-openai-agents
 ```
 
+Version 0.4.0 and later require `openai-agents>=0.8.0,<1.0.0`.
+
 Set environment variables:
 
 ```bash
@@ -107,7 +109,7 @@ hooks = CyclesRunHooks(
 
 ## Pre-run guardrail
 
-`cycles_budget_guardrail` returns an `InputGuardrail` that calls `/v1/decide` before the agent starts. If the tenant is suspended or budget is exhausted, the guardrail trips and the run stops. The SDK runs input guardrails in parallel with the agent's first model call by default; set `run_in_parallel = False` so a denial is known before any tokens are spent:
+`cycles_budget_guardrail` returns an `InputGuardrail` that calls `/v1/decide` before the agent starts. If the tenant is suspended or budget is exhausted, the guardrail trips and the agent never runs — zero tokens consumed. Since 0.4.0 the guardrail is blocking (`run_in_parallel=False`): the SDK waits for the decision before the agent's first model call.
 
 ```python
 from agents import Agent
@@ -119,14 +121,16 @@ guardrail = cycles_budget_guardrail(
     # allow if Cycles server is down
     fail_open=True,
 )
-# Finish the check before the first model call starts
-guardrail.run_in_parallel = False
 
 agent = Agent(
     name="support-bot",
     input_guardrails=[guardrail],
 )
 ```
+
+Pass `run_in_parallel=True` to overlap the check with the first model call for lower latency. A `DENY` still stops the run, but that first call may already have started and spent tokens.
+
+In 0.3.0 and earlier, the guardrail used the SDK's parallel default. To get the blocking behavior there, set `guardrail.run_in_parallel = False` after creating it.
 
 ## Error handling
 
