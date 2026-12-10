@@ -32,7 +32,7 @@ Do:
    - Python:        `runcycles` package, `@cycles` decorator
    - TypeScript:    `runcycles` package, `withCycles` HOF
    - Java/Spring:   `cycles-client-java-spring`, `@Cycles` annotation
-   - Rust:          `runcycles` crate 0.3.3+, `with_cycles()` (auto) or
+   - Rust:          `runcycles` crate 0.5.0+, `with_cycles()` (auto) or
                     `ReservationGuard` (manual / streaming)
 4. Read configuration from environment:
    - CYCLES_BASE_URL   (e.g. http://localhost:7878)
@@ -258,7 +258,7 @@ public class SummaryService {
 ```
 
 ```rust [Rust]
-// Cargo.toml: runcycles = "0.4.0"
+// Cargo.toml: runcycles = "0.5.0"
 // env: CYCLES_BASE_URL, CYCLES_API_KEY, CYCLES_TENANT
 use runcycles::{
     with_cycles, CyclesClient, CyclesConfig, Error, WithCyclesConfig,
@@ -269,28 +269,24 @@ pub async fn summarize_or_fallback(
     client: &CyclesClient,
     document: &str,
 ) -> String {
-    let mut ran = false;
     let result = with_cycles(
         client,
         WithCyclesConfig::new(Amount::usd_microcents(2_000_000))
             .action("llm.completion", "openai:gpt-4o")
             .subject(Subject { tenant: Some("acme-corp".into()), ..Default::default() }),
-        |_ctx| {
-            // with_cycles runs the closure only after the reservation succeeds
-            ran = true;
-            async move {
-                let summary = call_openai(document).await?;
-                let actual = Amount::usd_microcents(estimate_actual(&summary));
-                Ok((summary, actual))
-            }
+        // with_cycles runs the closure only after the reservation succeeds
+        |_ctx| async move {
+            let summary = call_openai(document).await?;
+            let actual = Amount::usd_microcents(estimate_actual(&summary));
+            Ok((summary, actual))
         },
     ).await;
 
     match result {
         Ok(summary) => summary,
-        // Denied before the call: fall back. A BudgetExceeded after `ran`
-        // came from the final commit: the call was paid for, so surface it.
-        Err(Error::BudgetExceeded { .. }) if !ran => {
+        // Denied before the call: fall back. If the call ran and its commit
+        // then failed, the error is SettlementFailed: surface it.
+        Err(Error::BudgetExceeded { .. }) => {
             "Summary unavailable — budget limit reached.".into()
         }
         Err(e) => panic!("unexpected Cycles error: {e}"),

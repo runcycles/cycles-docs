@@ -24,7 +24,7 @@ execution path.** Every rule below exists to prove or enforce that.
    - Python:      `runcycles` package, `@cycles` decorator
    - TypeScript:  `runcycles` package, `withCycles` HOF
    - Java/Spring: `cycles-client-java-spring`, `@Cycles` annotation
-   - Rust:        `runcycles` crate 0.3.3+, `with_cycles()` (auto) or
+   - Rust:        `runcycles` crate 0.5.0+, `with_cycles()` (auto) or
                   `ReservationGuard` (manual / streaming)
 2. Read configuration from environment variables only:
    - `CYCLES_BASE_URL`
@@ -139,25 +139,22 @@ public ChatResponse generateSummary(String document) {
 ```rust
 use runcycles::{with_cycles, CyclesClient, Error, WithCyclesConfig, models::*};
 
-// with_cycles returns BudgetExceeded both for a denied reservation and for
-// a commit rejected after the closure ran; only the first may fall back.
-let mut ran = false;
+// runcycles 0.5.0+: BudgetExceeded means the reservation was denied and the
+// closure never ran. A commit that fails after the closure ran is
+// Error::SettlementFailed: the work was paid for, so never fall back on it.
 let result = with_cycles(
     &client,
     WithCyclesConfig::new(Amount::usd_microcents(2_000_000))
         .action("llm.completion", "openai:gpt-4o"),
-    |_ctx| {
-        ran = true;
-        async move {
-            let summary = call_openai(document).await?;
-            Ok((summary, Amount::usd_microcents(actual_cost)))
-        }
+    |_ctx| async move {
+        let summary = call_openai(document).await?;
+        Ok((summary, Amount::usd_microcents(actual_cost)))
     },
 ).await;
 
 match result {
     Ok(s) => s,
-    Err(Error::BudgetExceeded { .. }) if !ran => "Summary unavailable — budget limit reached.".into(),
+    Err(Error::BudgetExceeded { .. }) => "Summary unavailable — budget limit reached.".into(),
     Err(e) => return Err(e.into()),
 }
 ```
