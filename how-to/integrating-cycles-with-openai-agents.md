@@ -55,7 +55,7 @@ agent = Agent(name="helper", instructions="You are a helpful assistant.")
 result = await hooks.run(agent, input="What is budget authority?")
 print(result.final_output)
 ```
-That's it — each model turn in the run, and every locally executed tool with a non-zero estimate, is now budget-guarded. (Hosted tools such as web search run on OpenAI's side without a per-tool reservation. An agent exposed with `Agent.as_tool()` runs a nested run that these hooks don't guard; see [Nested agents](#nested-agents).) If the budget is exhausted, the run fails _before_ the call is made: with `BudgetExceededError` for an LLM call, or with the Agents SDK's `UserError` wrapping it for a function tool (see [Error handling](#error-handling)). Read on for production patterns with tool estimate mapping and pre-run guardrails.
+That's it — each model turn in the run, and every locally executed tool with a non-zero estimate, is now budget-guarded. (Hosted tools such as web search run on OpenAI's side without a per-tool reservation. An agent exposed with `Agent.as_tool()` runs a nested run that these hooks don't guard; see [Nested agents](#nested-agents).) If the budget is exhausted, the run fails with `BudgetExceededError` _before_ the call is made (see [Error handling](#error-handling)). Read on for production patterns with tool estimate mapping and pre-run guardrails.
 :::
 
 ## How it works
@@ -134,30 +134,25 @@ In 0.3.0 and earlier, the guardrail used the SDK's parallel default. To get the 
 
 ## Error handling
 
-When budget is denied, the hooks raise `BudgetExceededError` — the denied call never starts and the run fails. Tool calls the SDK started in parallel with it may still finish. Which exception reaches your code depends on the hook that raised it:
+When budget is denied, the hooks raise `BudgetExceededError` — the denied call never starts and the run fails. Tool calls the SDK started in parallel with it may still finish.
 
-- **LLM call** (`on_llm_start`): `BudgetExceededError` propagates unchanged.
-- **Function tool** (`on_tool_start`): the Agents SDK runs function-tool hooks inside its tool runner, which re-raises any non-SDK exception as `agents.exceptions.UserError`. The original `BudgetExceededError` is the `UserError`'s `__cause__`. Other local tool types, such as shell tools, raise `BudgetExceededError` unchanged.
+The Agents SDK runs function-tool hooks inside its tool runner, which re-raises ordinary (non-SDK) exceptions as `agents.exceptions.UserError`. From `runcycles-openai-agents` 0.5.0, `hooks.run()` and `hooks.run_streamed()`'s `stream_events()` remove that wrapper, so a denied function tool raises `BudgetExceededError` like a denied LLM call. With bare `Runner.run(..., hooks=hooks)`, or on 0.4.0 and earlier, a function-tool denial arrives as `UserError` with the `BudgetExceededError` as its `__cause__`.
 
 With the default `fail_open=False`, the hooks raise the same `BudgetExceededError` when Cycles can't be reached or returns an unexpected error; its `error_code` tells the cases apart (`TRANSPORT_ERROR` for an unreachable server).
 
-Catch both, and use `hooks.run()` so failures and cancellations also release reservations that are still pending:
+Use `hooks.run()` so a function-tool denial arrives unwrapped, and so failures and cancellations also release reservations that are still pending:
 
 ```python
-from agents.exceptions import UserError
 from runcycles import BudgetExceededError
 
 try:
     result = await hooks.run(agent, input="...")
 except BudgetExceededError as e:
-    # An LLM call or non-function tool could not reserve budget
+    # An LLM call or tool could not reserve budget
     print(f"Reservation failed ({e.error_code}): {e}")
-except UserError as e:
-    if not isinstance(e.__cause__, BudgetExceededError):
-        raise
-    # A function tool could not reserve budget
-    print(f"Tool reservation failed ({e.__cause__.error_code}): {e.__cause__}")
 ```
+
+On 0.4.0 and earlier, also catch `agents.exceptions.UserError` and check whether its `__cause__` is a `BudgetExceededError`.
 
 `hooks.run()` wraps `Runner.run()` and performs run-scoped cleanup when the run raises or is cancelled. Streaming runs get the same boundary through `hooks.run_streamed()`:
 
@@ -193,7 +188,7 @@ lead = Agent(name="lead", tools=[research])
 result = await hooks.run(lead, input="...")
 ```
 
-By default the SDK turns an exception inside a function tool into tool output and lets the parent continue, so a denied child would look like a failed tool call. With `failure_error_function=None`, the parent run fails with `UserError`, and the child's `BudgetExceededError` is its `__cause__`, as in [Error handling](#error-handling).
+By default the SDK turns an exception inside a function tool into tool output and lets the parent continue, so a denied child would look like a failed tool call. With `failure_error_function=None`, the parent run fails: from 0.5.0 `hooks.run()` raises the child's `BudgetExceededError`; on earlier releases it arrives as the `__cause__` of a `UserError`, as in [Error handling](#error-handling).
 
 ## Fail-open / fail-closed
 
