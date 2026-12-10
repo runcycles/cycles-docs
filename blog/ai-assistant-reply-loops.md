@@ -33,7 +33,7 @@ In the example, the support team owns the gateway that sends its mail. Grok Bot,
 
 | What reached the support gateway? | What the gateway knows | Action |
 | --- | --- | --- |
-| A redelivery of an already processed mailbox message | The provider assigned both deliveries the same stable message ID in this mailbox. | Skip the duplicate. The original send or draft already belongs to this case. |
+| A redelivery of an already processed mailbox message | The provider assigned both deliveries the same stable message ID in this mailbox. | Skip the duplicate. Keep the original send, draft, or suppression. |
 | A fresh reply marked `Auto-Submitted: auto-replied` | The sender marked this message as an automatic response. | Suppress the automatic reply. The inbound message can still appear in the case owner’s mailbox. |
 | A fresh message with no automation marker | Its origin could be human or automated. | Apply the case’s normal reply policy, then reserve one point before an eligible automatic send. If the allowance is exhausted, retain the proposed reply as a draft. |
 
@@ -81,4 +81,4 @@ If the mail provider times out after accepting a send, leave the operation pendi
 
 For a Grok Bot deployment, locate the service that sends the mail. That is where to check the case and record the provider’s response. [Where Cycles fits with Grok Bot](/blog/grok-bot-runtime-authority)
 
-If your support assistant should always stop at a draft, the support-agent walkthrough shows a zero-point send budget and traces the tool call it blocks. [Block agent emails before execution](/blog/action-authority-demo-support-agent-walkthrough)
+If your support assistant should always stop at a draft, the support-agent walkthrough shows an email tool with a zero-dollar allocation and traces the tool call it blocks. [Block agent emails before execution](/blog/action-authority-demo-support-agent-walkthrough)
