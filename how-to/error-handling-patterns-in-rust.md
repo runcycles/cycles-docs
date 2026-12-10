@@ -15,7 +15,7 @@ When your Rust async AI agent hits a budget limit, runs out of tokens, or sees a
 See [Error Handling in Python](/how-to/error-handling-patterns-in-python) or [TypeScript](/how-to/error-handling-patterns-in-typescript) for equivalent patterns, or the [general Error Handling Patterns](/how-to/error-handling-patterns-in-cycles-client-code) for language-agnostic concepts.
 :::
 
-The samples assume `runcycles` 0.3.3 or later and a client built with `CyclesClient::new(CyclesConfig::from_env()?)` with `CYCLES_TENANT` set: from 0.3.3, `with_cycles()` fills the subject from the client config. With 0.3.2 or earlier, add `.subject(...)` to each `WithCyclesConfig`.
+The samples assume `runcycles` 0.4.0 or later (for the `code` field on `Error::BudgetExceeded` and the overdraft and debt helpers; the other samples also work on 0.3.3+) and a client built with `CyclesClient::new(CyclesConfig::from_env()?)` with `CYCLES_TENANT` set: from 0.3.3, `with_cycles()` fills the subject from the client config. With 0.3.2 or earlier, add `.subject(...)` to each `WithCyclesConfig`.
 
 ## Error enum
 
@@ -25,7 +25,7 @@ The `runcycles` crate uses a single `Error` enum (not a trait-object hierarchy):
 Error
 ├── Transport(reqwest::Error)        — network failure, timeout, DNS
 ├── Api { status, code, message, … } — server returned an error response
-├── BudgetExceeded { message, … }    — budget insufficient (HTTP 409)
+├── BudgetExceeded { code, message, … } — budget denial (HTTP 409 or a reserve DENY)
 ├── CommitPending { reservation_id, last_error } — settlement is durably queued
 ├── CommitRecoveryFailed { … }       — fallback failed without durable journaling
 ├── Deserialization(serde_json::Error) — response body parse failure
@@ -41,18 +41,29 @@ Every `Error` variant exposes convenience methods:
 use runcycles::Error;
 
 fn handle(err: &Error) {
-    err.is_retryable()       // true for Transport, 5xx, BudgetExceeded with retry_after,
-                             // or Api with a retryable code (INTERNAL_ERROR / unrecognized)
-    err.is_budget_exceeded() // true for BudgetExceeded or Api with code BudgetExceeded
-    err.retry_after()        // Option<Duration> — server-suggested delay
-    err.request_id()         // Option<&str> — server-assigned request ID
-    err.error_code()         // Option<ErrorCode> — parsed error code
+    // true for Transport; Api with 429, 5xx or a retryable code; and a
+    // BudgetExceeded only when it came from a 429 with a retry delay
+    // (a 409 budget denial is never retryable, even with retry_after)
+    err.is_retryable();
+    // true for any BudgetExceeded, or Api with code BudgetExceeded
+    err.is_budget_exceeded();
+    // error_code() is OverdraftLimitExceeded / DebtOutstanding (0.4.0+)
+    err.is_overdraft_limit_exceeded();
+    err.is_debt_outstanding();
+    // Option<Duration> — server-suggested delay
+    err.retry_after();
+    // Option<&str> — server-assigned request ID
+    err.request_id();
+    // Option<ErrorCode> — parsed error code
+    err.error_code();
 }
 ```
 
 ## Handling DENY decisions
 
 When a reservation is denied, `with_cycles()` returns `Err(Error::BudgetExceeded { .. })`. The guarded closure does not execute.
+
+`with_cycles()` returns the same error when the final commit is rejected after the closure ran with `409 BUDGET_EXCEEDED`, `OVERDRAFT_LIMIT_EXCEEDED` or `DEBT_OUTSTANDING` (a commit rejected with `409 BUDGET_FROZEN`, for example, arrives as `Error::Api` instead). The work has then happened and been paid for, so retrying or falling back would pay twice and hide a settlement that needs reconciling. Set a flag when the closure starts, as below, to tell the two cases apart.
 
 ### Basic catch
 
@@ -62,18 +73,25 @@ use runcycles::{with_cycles, WithCyclesConfig, Error, models::Amount};
 let config = WithCyclesConfig::new(Amount::tokens(1000))
     .action("llm.completion", "gpt-4o");
 
-let result = with_cycles(&client, config, |ctx| async move {
-    let response = call_llm(&prompt).await?;
-    let actual = Amount::tokens(42);
-    Ok((response, actual))
+// with_cycles runs the closure only after the reservation succeeds
+let mut work_ran = false;
+let result = with_cycles(&client, config, |ctx| {
+    work_ran = true;
+    async move {
+        let response = call_llm(&prompt).await?;
+        let actual = Amount::tokens(42);
+        Ok((response, actual))
+    }
 }).await;
 
 match result {
     Ok(response) => println!("Success: {response}"),
-    Err(Error::BudgetExceeded { message, .. }) => {
+    // Reservation denied: nothing ran
+    Err(Error::BudgetExceeded { message, .. }) if !work_ran => {
         println!("Budget exceeded: {message}");
         // Fall back to cheaper model or cached response
     }
+    // Includes a commit rejected after the work ran
     Err(e) => return Err(e.into()),
 }
 ```
@@ -82,17 +100,16 @@ The closure receives a `GuardContext` (with `decision`, `caps`, `reservation_id`
 
 ### With retry delay
 
-The server may include a suggested retry delay:
+The server may include a suggested retry delay. Act on it only for a denied reservation (`work_ran` from the example above is `false`):
 
 ```rust
 match result {
-    Err(Error::BudgetExceeded { retry_after, .. }) if retry_after.is_some() => {
-        let delay = retry_after.unwrap();
+    Err(Error::BudgetExceeded { retry_after: Some(delay), .. }) if !work_ran => {
         println!("Budget exceeded. Retrying in {delay:?}");
         tokio::time::sleep(delay).await;
         // Retry the operation
     }
-    Err(Error::BudgetExceeded { .. }) => {
+    Err(Error::BudgetExceeded { .. }) if !work_ran => {
         // No retry hint — degrade immediately
         fallback_response()
     }
@@ -103,25 +120,35 @@ match result {
 ### Degradation pattern
 
 ```rust
+// Borrow so both closures below can use the prompt
+let prompt = prompt.as_str();
 let premium = WithCyclesConfig::new(Amount::tokens(2000))
     .action("llm.completion", "gpt-4o");
 
-let result = with_cycles(&client, premium, |_ctx| async move {
-    let r = call_llm_gpt4o(&prompt).await?;
-    Ok((r, Amount::tokens(1800)))
+// with_cycles runs the closure only after the reservation succeeds
+let mut premium_ran = false;
+let result = with_cycles(&client, premium, |_ctx| {
+    premium_ran = true;
+    async move {
+        let r = call_llm_gpt4o(prompt).await?;
+        Ok((r, Amount::tokens(1800)))
+    }
 }).await;
 
 let response = match result {
     Ok(r) => r,
-    Err(Error::BudgetExceeded { .. }) => {
+    // Reservation denied: the premium call never ran, so try the cheaper model
+    Err(Error::BudgetExceeded { .. }) if !premium_ran => {
         // Try cheaper model with lower estimate
         let budget = WithCyclesConfig::new(Amount::tokens(500))
             .action("llm.completion", "gpt-4o-mini");
         with_cycles(&client, budget, |_ctx| async move {
-            let r = call_llm_gpt4o_mini(&prompt).await?;
+            let r = call_llm_gpt4o_mini(prompt).await?;
             Ok((r, Amount::tokens(300)))
         }).await?
     }
+    // Includes a budget error from the final commit: the premium call
+    // already ran and its spend needs reconciling, so don't pay again
     Err(e) => return Err(e.into()),
 };
 ```
@@ -188,6 +215,8 @@ guard.commit(commit_req).await?;
 `ReservationGuard::commit()` handles an expired commit itself: it switches the durable record to event mode and calls `POST /v1/events`. The HTTP 410 arm below therefore applies to low-level client calls, where the application owns persistence and event construction.
 
 ```rust
+use runcycles::{models::ErrorCode, Error};
+
 match result {
     Err(Error::Api { status, code, message, request_id, .. }) => {
         match status {
@@ -255,20 +284,35 @@ use runcycles::{with_cycles, WithCyclesConfig, Error, models::{Amount, ErrorCode
 let config = WithCyclesConfig::new(Amount::tokens(1000))
     .action("llm.completion", "gpt-4o");
 
-let result = with_cycles(&client, config, |ctx| async move {
-    let value = do_work().await?;
-    Ok((value, Amount::tokens(800)))
+let mut work_ran = false;
+let result = with_cycles(&client, config, |ctx| {
+    work_ran = true;
+    async move {
+        let value = do_work().await?;
+        Ok((value, Amount::tokens(800)))
+    }
 }).await;
 
 match result {
     Ok(value) => Ok(value),
 
-    // Budget denied — degrade. This also covers 409s the client
-    // collapses into BudgetExceeded (DEBT_OUTSTANDING,
-    // OVERDRAFT_LIMIT_EXCEEDED); inspect `message` if you need
-    // to tell them apart.
-    Err(Error::BudgetExceeded { message, .. }) => {
-        tracing::info!("Budget exceeded: {message}");
+    // A budget error from the final commit: the work ran, so its spend
+    // needs reconciling — don't hide it behind a fallback
+    Err(e @ Error::BudgetExceeded { .. }) if work_ran => {
+        tracing::error!("Commit rejected after the work ran: {e}");
+        Err(e)
+    }
+
+    // Outstanding debt won't clear by waiting: surface it (0.4.0+)
+    Err(e @ Error::BudgetExceeded { code: ErrorCode::DebtOutstanding, .. }) => {
+        tracing::error!("Scope has outstanding debt: {e}");
+        Err(e)
+    }
+
+    // Reservation denied — degrade. Any remaining DENY reaches this arm, including
+    // policy denials such as ACTION_KIND_DENIED (code is BudgetExceeded)
+    Err(Error::BudgetExceeded { code, message, .. }) => {
+        tracing::info!("Budget denied ({code:?}): {message}");
         Ok(fallback_value())
     }
 
@@ -305,8 +349,10 @@ use serde_json::json;
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        match &self.0 {
-            Error::BudgetExceeded { retry_after, .. } => {
+        match &self.error {
+            // Only a denied reservation: the work never ran, so the client
+            // can safely retry later
+            Error::BudgetExceeded { retry_after, .. } if !self.work_ran => {
                 let retry_secs = retry_after
                     .map(|d| d.as_secs().to_string())
                     .unwrap_or_else(|| "60".to_string());
@@ -318,9 +364,11 @@ impl IntoResponse for AppError {
                 ).into_response()
             }
 
-            // Debt and overdraft 409s arrive as Error::BudgetExceeded
-            // (the client collapses those codes), so they are handled by
-            // the arm above. Remaining Api errors:
+            // Debt and overdraft denials also arrive as Error::BudgetExceeded
+            // and are handled by the arm above; match on its `code` field
+            // (0.4.0+) to answer them differently. A commit rejected after
+            // the work ran falls through to here: don't invite a retry.
+            // Remaining errors:
             _ => {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -331,9 +379,11 @@ impl IntoResponse for AppError {
     }
 }
 
-struct AppError(Error);
-impl From<Error> for AppError {
-    fn from(e: Error) -> Self { Self(e) }
+// Build with the `work_ran` flag from the with_cycles call
+// (see "Handling DENY decisions" above)
+struct AppError {
+    error: Error,
+    work_ran: bool,
 }
 ```
 
@@ -341,9 +391,10 @@ impl From<Error> for AppError {
 
 | Error | Retryable? | Action |
 |---|---|---|
-| `BudgetExceeded` (409) | Maybe | Budget may free up. Check `retry_after`. Retry or degrade. |
-| `BudgetExceeded` carrying a debt message (409 `DEBT_OUTSTANDING`) | Wait | Requires operator to fund the scope; the client collapses this code into `BudgetExceeded`. |
-| `BudgetExceeded` carrying an overdraft message (409 `OVERDRAFT_LIMIT_EXCEEDED`) | Wait | Requires operator intervention; also collapsed into `BudgetExceeded`. |
+| `BudgetExceeded` (409) on a denied reservation | No (`is_retryable()` is `false`) | Budget may free up later. Treat `retry_after` as a hint for your own retry schedule, or degrade. |
+| `BudgetExceeded` (409) from the final commit, after the work ran | No | Don't retry or fall back: the work was paid for. Reconcile the spend. |
+| `BudgetExceeded` with `code` `DebtOutstanding` (409 `DEBT_OUTSTANDING`) | Wait | Requires an operator to repay the debt. Before 0.4.0, `code` didn't exist and `error_code()` reported `BudgetExceeded`; only the message told them apart. |
+| `BudgetExceeded` with `code` `OverdraftLimitExceeded` (409 `OVERDRAFT_LIMIT_EXCEEDED`) | Wait | Requires operator intervention. Same pre-0.4.0 caveat. |
 | `CommitPending` | Replay queued | Do not compensate with a new key; drain or allow startup replay. |
 | `Api` with `ReservationExpired` (410) | No | Guard commit recovers automatically; low-level callers persist and record the known spend as a same-key event. |
 | `Api` with `ReservationFinalized` (409) | No | Already settled. No action needed. |
