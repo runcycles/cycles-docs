@@ -102,13 +102,17 @@ All three Cycles services expose Spring Boot Actuator. The exposed endpoints are
 # Cycles Server (runtime) — aggregate health + prometheus need the admin key
 curl -H "X-Admin-API-Key: $ADMIN_KEY" http://localhost:7878/actuator/health
 curl -H "X-Admin-API-Key: $ADMIN_KEY" http://localhost:7878/actuator/prometheus
-curl http://localhost:7878/actuator/health/liveness    # public
-curl http://localhost:7878/actuator/health/readiness   # public
+# public
+curl http://localhost:7878/actuator/health/liveness
+# public
+curl http://localhost:7878/actuator/health/readiness
 
 # Admin Server — same auth model
 curl -H "X-Admin-API-Key: $ADMIN_KEY" http://localhost:7979/actuator/health
-curl http://localhost:7979/actuator/health/liveness    # public
-curl http://localhost:7979/actuator/health/readiness   # public
+# public
+curl http://localhost:7979/actuator/health/liveness
+# public
+curl http://localhost:7979/actuator/health/readiness
 curl -H "X-Admin-API-Key: $ADMIN_KEY" http://localhost:7979/actuator/prometheus
 
 # Events Service — management port 9980, no auth filter in the reference

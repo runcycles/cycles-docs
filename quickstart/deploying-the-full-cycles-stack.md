@@ -192,8 +192,10 @@ For a web UI on top of this stack — operator workflows for tenants, budgets, w
 Verify Docker is ready:
 
 ```bash
-docker --version          # Docker 20+ required
-docker compose version    # Docker Compose v2+ required
+# Docker 20+ required
+docker --version
+# Docker Compose v2+ required
+docker compose version
 ```
 
 If `docker compose` fails, you may need to install the Docker Compose plugin or use the standalone `docker-compose` binary.
@@ -293,8 +295,10 @@ The examples above pin the current compatible images: admin `0.1.25.60`, server 
 Verify all services are healthy:
 
 ```bash
-curl -s http://localhost:7878/actuator/health/readiness   # Cycles Server
-curl -s http://localhost:7979/actuator/health/readiness   # Admin Server
+# Cycles Server
+curl -s http://localhost:7878/actuator/health/readiness
+# Admin Server
+curl -s http://localhost:7979/actuator/health/readiness
 ```
 
 Both should return `{"status":"UP"}`. The readiness probes are public; the aggregate `/actuator/health`, `/actuator/prometheus`, and API docs/Swagger endpoints require the `X-Admin-API-Key` header since cycles-server 0.1.25.45.
@@ -323,8 +327,10 @@ The multi-stage Docker build compiles the JARs automatically — no manual `mvn 
 Verify all services are healthy:
 
 ```bash
-curl -s http://localhost:7878/actuator/health/readiness   # Cycles Server
-curl -s http://localhost:7979/actuator/health/readiness   # Admin Server
+# Cycles Server
+curl -s http://localhost:7878/actuator/health/readiness
+# Admin Server
+curl -s http://localhost:7979/actuator/health/readiness
 ```
 
 Both should return `{"status":"UP"}`.
@@ -423,7 +429,8 @@ curl -s -X POST http://localhost:7979/v1/admin/api-keys \
 
 ```bash
 # Save the key for use in later steps
-export CYCLES_API_KEY="cyc_live_..."   # paste the key from the response
+# paste the key from the response
+export CYCLES_API_KEY="cyc_live_..."
 ```
 
 ## Step 4: Create a budget

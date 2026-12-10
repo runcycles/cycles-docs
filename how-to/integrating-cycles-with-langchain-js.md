@@ -26,7 +26,8 @@ npm install runcycles@^0.4.3 @langchain/openai @langchain/core
 ```bash
 export CYCLES_BASE_URL="http://localhost:7878"
 export CYCLES_API_KEY="cyc_live_..."
-export CYCLES_TENANT="acme"   # the tenant your API key belongs to
+# the tenant your API key belongs to
+export CYCLES_TENANT="acme"
 export OPENAI_API_KEY="sk-..."
 ```
 

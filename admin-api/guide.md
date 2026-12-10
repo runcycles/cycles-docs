@@ -29,11 +29,14 @@ The admin API uses two authentication mechanisms:
 -H "X-Admin-API-Key: $ADMIN_KEY"
 
 # Budget create (tenant-scoped)
--H "X-Cycles-API-Key: $CYCLES_API_KEY"  # requires budgets:write or admin:write
+# requires budgets:write or admin:write
+-H "X-Cycles-API-Key: $CYCLES_API_KEY"
 
 # Budget list, fund (dual-auth — either works)
--H "X-Cycles-API-Key: $CYCLES_API_KEY"  # tenant derived from key
--H "X-Admin-API-Key: $ADMIN_KEY"        # requires tenant_id query param
+# tenant derived from key
+-H "X-Cycles-API-Key: $CYCLES_API_KEY"
+# requires tenant_id query param
+-H "X-Admin-API-Key: $ADMIN_KEY"
 ```
 
 The admin key is set via the `ADMIN_API_KEY` environment variable. `admin:write` acts as a wildcard that satisfies any `*:write` permission. `admin:read` satisfies any `*:read` permission. Budget patch, freeze, and unfreeze require the admin bootstrap key. Budget list and fund accept either auth method (v0.1.25.5+) — when using `X-Admin-API-Key`, the `tenant_id` query parameter is required.

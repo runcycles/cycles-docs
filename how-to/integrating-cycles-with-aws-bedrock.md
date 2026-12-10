@@ -22,7 +22,8 @@ npm install runcycles @aws-sdk/client-bedrock-runtime
 ```bash
 export CYCLES_BASE_URL="http://localhost:7878"
 export CYCLES_API_KEY="cyc_live_..."
-export CYCLES_TENANT="acme"   # the tenant your API key belongs to
+# the tenant your API key belongs to
+export CYCLES_TENANT="acme"
 ```
 
 `CyclesConfig.fromEnv()` reads the `CYCLES_` variables above. `withCycles` and `reserveForStream` fill each subject field a call doesn't set from the client config, so `tenant` comes from `CYCLES_TENANT`. If neither the call nor the config sets any subject field, they throw before reserving.

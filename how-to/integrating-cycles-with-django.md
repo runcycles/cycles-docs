@@ -15,7 +15,8 @@ pip install runcycles django
 
 ```bash
 export CYCLES_BASE_URL="http://localhost:7878"
-export CYCLES_API_KEY="your-api-key"   # create via Admin Server — see note below
+# create via Admin Server — see note below
+export CYCLES_API_KEY="your-api-key"
 export CYCLES_TENANT="acme"
 ```
 

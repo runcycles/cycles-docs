@@ -21,8 +21,10 @@ Then configure the environment Claude Code runs in:
 ```bash
 export CYCLES_BASE_URL=https://your-cycles-server
 export CYCLES_API_KEY=your-key
-export CYCLES_DEFAULT_TENANT=acme        # one subject field is required; tenant shown
-export CYCLES_DEFAULT_APP=claude-code    # optional, finer attribution
+# one subject field is required; tenant shown
+export CYCLES_DEFAULT_TENANT=acme
+# optional, finer attribution
+export CYCLES_DEFAULT_APP=claude-code
 ```
 
 The protocol requires at least one standard subject field: `tenant`, `workspace`, `app`, `workflow`, `agent`, or `toolset`. It does not specifically require `tenant`; see [Understanding Tenants, Scopes, and Budgets](/how-to/understanding-tenants-scopes-and-budgets-in-cycles) when choosing the routing subject. Without a base URL or subject default, the plugin remains dormant. Once configured, an invalid value blocks calls and identifies the affected variable.

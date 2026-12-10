@@ -91,7 +91,8 @@ Run it:
 
 ```bash
 export CYCLES_API_KEY=cyc_live_...
-export CYCLES_BASE_URL=http://host.docker.internal:7878   # or wherever your Cycles server is
+# or wherever your Cycles server is
+export CYCLES_BASE_URL=http://host.docker.internal:7878
 export MCP_HTTP_AUTH_TOKEN=replace-with-a-long-random-token
 docker compose up -d --build
 curl http://localhost:3000/health

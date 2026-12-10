@@ -31,12 +31,15 @@ For deterministic enforcement, do not rely on the model voluntarily calling thes
 ## Prerequisites
 
 ```bash
-npm install @runcycles/mcp-server   # or use npx at runtime
+# or use npx at runtime
+npm install @runcycles/mcp-server
 ```
 
 ```bash
-export CYCLES_API_KEY="cyc_live_..."    # from Admin Server
-export CYCLES_BASE_URL="http://localhost:7878"  # required — your Cycles server URL
+# from Admin Server
+export CYCLES_API_KEY="cyc_live_..."
+# required — your Cycles server URL
+export CYCLES_BASE_URL="http://localhost:7878"
 ```
 
 For local development without an API key:

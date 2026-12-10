@@ -33,8 +33,10 @@ set -euo pipefail
 
 ADMIN_URL="http://localhost:7979"
 TENANT="my-company"
-MONTHLY_BUDGET_USD=100    # $100/month total
-PROD_BUDGET_USD=80        # $80/month for production
+# $100/month total
+MONTHLY_BUDGET_USD=100
+# $80/month for production
+PROD_BUDGET_USD=80
 
 # Convert to microcents (1 USD = 100,000,000 microcents)
 TENANT_BUDGET=$((MONTHLY_BUDGET_USD * 100000000))
@@ -108,7 +110,8 @@ MONTHLY_BUDGET_USD=100
 PROD_BUDGET_USD=80
 PERIOD="$(date +%Y-%m)"
 
-reset() {  # reset <scope> <amount in microcents>
+# reset <scope> <amount in microcents>
+reset() {
   curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/budgets/fund?scope=$1&unit=USD_MICROCENTS&tenant_id=$TENANT" \
     -H "X-Admin-API-Key: $ADMIN_KEY" \
     -H "Content-Type: application/json" \
@@ -148,7 +151,8 @@ set -euo pipefail
 
 ADMIN_URL="http://localhost:7979"
 CUSTOMER_ID="${1:?Usage: $0 <customer-id> <plan>}"
-PLAN="${2:?Usage: $0 <customer-id> <plan>}"  # free | pro | enterprise
+# free | pro | enterprise
+PLAN="${2:?Usage: $0 <customer-id> <plan>}"
 
 # Tenant IDs: 3-64 lowercase letters, digits or hyphens, starting and
 # ending with a letter or digit. Check before creating anything.
@@ -160,18 +164,23 @@ fi
 # Plan tier budgets (microcents)
 case "$PLAN" in
   free)
-    BUDGET=500000000        # $5
+    # $5
+    BUDGET=500000000
     OVERDRAFT=0
     OVERAGE_POLICY="REJECT"
     ;;
   pro)
-    BUDGET=5000000000       # $50
-    OVERDRAFT=500000000     # $5 overdraft
+    # $50
+    BUDGET=5000000000
+    # $5 overdraft
+    OVERDRAFT=500000000
     OVERAGE_POLICY="ALLOW_WITH_OVERDRAFT"
     ;;
   enterprise)
-    BUDGET=50000000000      # $500
-    OVERDRAFT=5000000000    # $50 overdraft
+    # $500
+    BUDGET=50000000000
+    # $50 overdraft
+    OVERDRAFT=5000000000
     OVERAGE_POLICY="ALLOW_WITH_OVERDRAFT"
     ;;
   *)
@@ -266,8 +275,10 @@ set -euo pipefail
 
 ADMIN_URL="http://localhost:7979"
 TENANT="my-company"
-USD_BUDGET=10000000000     # $100/month in microcents (1 USD = 100,000,000)
-RISK_BUDGET_PER_RUN=250    # 250 RISK_POINTS per agent run
+# $100/month in microcents (1 USD = 100,000,000)
+USD_BUDGET=10000000000
+# 250 RISK_POINTS per agent run
+RISK_BUDGET_PER_RUN=250
 
 echo "=== Creating tenant ==="
 curl -sS --fail-with-body -X POST "$ADMIN_URL/v1/admin/tenants" \
