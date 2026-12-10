@@ -159,7 +159,7 @@ agent = Agent(
 )
 ```
 
-If the tenant's budget is exhausted, the guardrail trips immediately — zero tokens consumed, zero API calls made, zero tool invocations. This is cheaper and faster than letting the agent start, make an LLM call, and then fail when `on_llm_start` denies the reservation.
+If the tenant's budget is exhausted, the guardrail trips immediately — zero tokens consumed, zero model calls, zero tool invocations. (`runcycles-openai-agents` 0.4.0 and later run the guardrail before the first model call by default; on earlier releases, set `guardrail.run_in_parallel = False`.) The run is refused before the agent starts, rather than at its first model call's `on_llm_start` reservation. If the guardrail allows the run, each model call still makes its own reservation.
 
 The `fail_open=True` default means the agent continues if the Cycles server is unreachable. Infrastructure outages shouldn't block all agents — the guardrail degrades gracefully rather than becoming a single point of failure.
 
