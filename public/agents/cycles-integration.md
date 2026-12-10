@@ -139,19 +139,25 @@ public ChatResponse generateSummary(String document) {
 ```rust
 use runcycles::{with_cycles, CyclesClient, Error, WithCyclesConfig, models::*};
 
+// with_cycles returns BudgetExceeded both for a denied reservation and for
+// a commit rejected after the closure ran; only the first may fall back.
+let mut ran = false;
 let result = with_cycles(
     &client,
     WithCyclesConfig::new(Amount::usd_microcents(2_000_000))
         .action("llm.completion", "openai:gpt-4o"),
-    |_ctx| async move {
-        let summary = call_openai(document).await?;
-        Ok((summary, Amount::usd_microcents(actual_cost)))
+    |_ctx| {
+        ran = true;
+        async move {
+            let summary = call_openai(document).await?;
+            Ok((summary, Amount::usd_microcents(actual_cost)))
+        }
     },
 ).await;
 
 match result {
     Ok(s) => s,
-    Err(Error::BudgetExceeded { .. }) => "Summary unavailable — budget limit reached.".into(),
+    Err(Error::BudgetExceeded { .. }) if !ran => "Summary unavailable — budget limit reached.".into(),
     Err(e) => return Err(e.into()),
 }
 ```

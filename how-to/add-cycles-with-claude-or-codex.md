@@ -269,21 +269,28 @@ pub async fn summarize_or_fallback(
     client: &CyclesClient,
     document: &str,
 ) -> String {
+    let mut ran = false;
     let result = with_cycles(
         client,
         WithCyclesConfig::new(Amount::usd_microcents(2_000_000))
             .action("llm.completion", "openai:gpt-4o")
             .subject(Subject { tenant: Some("acme-corp".into()), ..Default::default() }),
-        |_ctx| async move {
-            let summary = call_openai(document).await?;
-            let actual = Amount::usd_microcents(estimate_actual(&summary));
-            Ok((summary, actual))
+        |_ctx| {
+            // with_cycles runs the closure only after the reservation succeeds
+            ran = true;
+            async move {
+                let summary = call_openai(document).await?;
+                let actual = Amount::usd_microcents(estimate_actual(&summary));
+                Ok((summary, actual))
+            }
         },
     ).await;
 
     match result {
         Ok(summary) => summary,
-        Err(Error::BudgetExceeded { .. }) => {
+        // Denied before the call: fall back. A BudgetExceeded after `ran`
+        // came from the final commit: the call was paid for, so surface it.
+        Err(Error::BudgetExceeded { .. }) if !ran => {
             "Summary unavailable — budget limit reached.".into()
         }
         Err(e) => panic!("unexpected Cycles error: {e}"),
