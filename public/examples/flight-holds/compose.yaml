@@ -1,0 +1,42 @@
+services:
+  redis:
+    image: redis:7-alpine
+    tmpfs: /data
+  runtime:
+    image: ghcr.io/runcycles/cycles-server:0.1.25.64
+    depends_on: [redis]
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
+      ADMIN_API_KEY: local-flight-drill-only
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:7878/actuator/health/readiness"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  admin:
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.60
+    depends_on: [redis]
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
+      ADMIN_API_KEY: local-flight-drill-only
+      WEBHOOK_SECRET_ALLOW_PLAINTEXT: "true"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:7979/actuator/health/readiness"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  drill:
+    image: python:3.12-alpine
+    depends_on:
+      runtime: {condition: service_healthy}
+      admin: {condition: service_healthy}
+    volumes:
+      - ./drill.py:/demo/drill.py:ro
+    command: ["python", "/demo/drill.py"]
+networks:
+  default:
+    internal: true
