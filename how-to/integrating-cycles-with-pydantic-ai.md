@@ -17,9 +17,11 @@ Set environment variables:
 
 ```bash
 export CYCLES_BASE_URL="http://localhost:7878"
-export CYCLES_API_KEY="your-api-key"   # create via Admin Server — see note below
+# create via Admin Server — see note below
+export CYCLES_API_KEY="your-api-key"
 export CYCLES_TENANT="acme"
-export OPENAI_API_KEY="sk-..."         # or whichever provider your agent uses
+# or whichever provider your agent uses
+export OPENAI_API_KEY="sk-..."
 ```
 
 > **Need an API key?** Create one via the Admin Server — see [Deploy the Full Stack](/quickstart/deploying-the-full-cycles-stack#step-3-create-an-api-key) or [API Key Management](/how-to/api-key-management-in-cycles).

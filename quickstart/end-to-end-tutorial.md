@@ -338,14 +338,17 @@ The **mock tabs** replace the OpenAI call with a stub that returns a fixed strin
 Run it:
 
 ```bash
-export CYCLES_API_KEY="cyc_live_..."   # your key from Step 3
+# your key from Step 3
+export CYCLES_API_KEY="cyc_live_..."
 
 # With OpenAI:
 export OPENAI_API_KEY="sk-..."
-python app.py                           # or: npx tsx app.ts
+# or: npx tsx app.ts
+python app.py
 
 # Without OpenAI (mock):
-python app_mock.py                      # or: npx tsx app_mock.ts
+# or: npx tsx app_mock.ts
+python app_mock.py
 ```
 
 ## Step 7: Watch the budget decrease

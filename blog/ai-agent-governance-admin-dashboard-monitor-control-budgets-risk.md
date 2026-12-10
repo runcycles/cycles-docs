@@ -108,8 +108,10 @@ A few things surprised us.
 The screenshots above show a demo environment with 12 tenants, 42 budgets across four unit types, 6 webhooks, and budget lifecycle records. They demonstrate the dashboard surface, not a complete log of external application actions or outcomes.
 
 ```bash
-docker compose up -d   # starts admin server + Redis
-npm run dev            # starts dashboard on localhost:5173
+# starts admin server + Redis
+docker compose up -d
+# starts dashboard on localhost:5173
+npm run dev
 ```
 
 Login with your admin API key. Everything else is in the [README](https://github.com/runcycles/cycles-dashboard).

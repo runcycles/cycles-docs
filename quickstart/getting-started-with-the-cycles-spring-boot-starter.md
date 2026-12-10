@@ -71,7 +71,8 @@ cd cycles-spring-boot-starter/cycles-demo-client-java-spring
 Set your API key — the `cyc_live_...` value returned when you created the key via the Admin Server:
 
 ```bash
-export CYCLES_API_KEY=cyc_live_...   # from Admin Server /v1/admin/api-keys response
+# from Admin Server /v1/admin/api-keys response
+export CYCLES_API_KEY=cyc_live_...
 mvn spring-boot:run
 ```
 

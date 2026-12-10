@@ -90,7 +90,8 @@ Or from environment variables:
 
 ```bash
 export CYCLES_BASE_URL=http://localhost:7878
-export CYCLES_API_KEY=cyc_live_...   # from Admin Server /v1/admin/api-keys response
+# from Admin Server /v1/admin/api-keys response
+export CYCLES_API_KEY=cyc_live_...
 export CYCLES_TENANT=acme-corp
 ```
 

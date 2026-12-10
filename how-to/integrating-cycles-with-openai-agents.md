@@ -19,9 +19,11 @@ pip install runcycles-openai-agents
 Set environment variables:
 
 ```bash
-export OPENAI_API_KEY="sk-..."         # required by the OpenAI Agents SDK
+# required by the OpenAI Agents SDK
+export OPENAI_API_KEY="sk-..."
 export CYCLES_BASE_URL="http://localhost:7878"
-export CYCLES_API_KEY="cyc_live_..."    # create via Admin Server — see note below
+# create via Admin Server — see note below
+export CYCLES_API_KEY="cyc_live_..."
 ```
 
 > **Prefer not to use environment variables?** All settings can be loaded programmatically from any secret manager, vault, or encrypted config file:

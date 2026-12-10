@@ -499,7 +499,8 @@ For the architecture-side detail of where this sits relative to gateways and aut
 
 ```bash
 npm install runcycles
-npm install @modelcontextprotocol/sdk zod   # if you are building the MCP server yourself
+# if you are building the MCP server yourself
+npm install @modelcontextprotocol/sdk zod
 ```
 
 Then bring up the local stack so you can watch denials happen in the dashboard while you wire this up:

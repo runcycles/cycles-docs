@@ -554,12 +554,16 @@ dispatch.http.timeout-seconds=30
 dispatch.http.connect-timeout-seconds=5
 
 # Delivery lifecycle
-MAX_DELIVERY_AGE_MS=86400000       # 24h — deliveries older than this auto-fail
+# 24h — deliveries older than this auto-fail
+MAX_DELIVERY_AGE_MS=86400000
 
 # Data retention
-EVENT_TTL_DAYS=90                  # Event records in Redis
-DELIVERY_TTL_DAYS=14               # Delivery records in Redis
-RETENTION_CLEANUP_INTERVAL_MS=3600000  # ZSET index cleanup (1h)
+# Event records in Redis
+EVENT_TTL_DAYS=90
+# Delivery records in Redis
+DELIVERY_TTL_DAYS=14
+# ZSET index cleanup (1h)
+RETENTION_CLEANUP_INTERVAL_MS=3600000
 ```
 
 See [Deploying the Events Service](/quickstart/deploying-the-events-service) for the full deployment guide.
