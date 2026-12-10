@@ -339,6 +339,9 @@ use runcycles::{
 enum CompletionError {
     #[error(transparent)] OpenAi(#[from] OpenAIError),
     #[error(transparent)] Cycles(#[from] CyclesError),
+    /// The OpenAI call ran, but recording its spend failed. Don't retry the
+    /// call or fall back: that pays twice. Reconcile the spend instead.
+    #[error("settlement failed after the call: {0}")] Settlement(#[source] CyclesError),
 }
 
 async fn run_completion(
@@ -419,7 +422,7 @@ async fn run_completion(
         CommitRequest::builder()
             .actual(Amount::tokens(i64::from(usage.total_tokens)))
             .build()
-    ).await?;
+    ).await.map_err(CompletionError::Settlement)?;
 
     Ok(text)
 }
@@ -434,8 +437,13 @@ match run_completion(&cycles, &openai, prompt).await {
         // backoff / retry / fallback model
     }
     Err(CompletionError::Cycles(CyclesError::BudgetExceeded { retry_after, .. })) => {
-        // graceful degradation — defer, downsize model, return cached response
+        // Reservation denied before the call: graceful degradation — defer,
+        // downsize model, return cached response
         let _ = retry_after;
+    }
+    Err(CompletionError::Settlement(e)) => {
+        // The call ran and was paid for: reconcile, don't retry
+        eprintln!("settlement failed: {e}");
     }
     Err(CompletionError::Cycles(other)) => {
         // log and surface
@@ -444,7 +452,7 @@ match run_completion(&cycles, &openai, prompt).await {
 }
 ```
 
-Use `with_cycles()` when the caller doesn't need to distinguish the underlying error type — for fire-and-forget background tasks, scripts, or higher-level orchestrators that uniformly retry on any failure. Switch to `ReservationGuard` whenever the caller needs to branch on the actual error.
+Use `with_cycles()` when the caller doesn't need to distinguish the underlying error type — for fire-and-forget background tasks, scripts, or higher-level orchestrators. Don't retry or fall back after an error that arrives once the closure has started: the call may already have run and been paid for ([details](/how-to/error-handling-patterns-in-rust#handling-deny-decisions)). Switch to `ReservationGuard` whenever the caller needs to branch on the actual error.
 
 The Cycles error types and their convenience methods (`is_retryable`, `is_budget_exceeded`, `retry_after`) are covered in [Error Handling in Rust](/how-to/error-handling-patterns-in-rust).
 

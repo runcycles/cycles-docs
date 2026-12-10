@@ -227,14 +227,21 @@ Rust's `match` makes budget denial handling explicit:
 ```rust
 use runcycles::Error;
 
-match with_cycles(&client, config, |ctx| async move {
-    let result = call_llm("Hello", 500).await?;
-    Ok((result, Amount::tokens(500)))
+// with_cycles runs the closure only after the reservation succeeds
+let mut ran = false;
+match with_cycles(&client, config, |ctx| {
+    ran = true;
+    async move {
+        let result = call_llm("Hello", 500).await?;
+        Ok((result, Amount::tokens(500)))
+    }
 }).await {
     Ok(response) => {
         println!("Success: {response}");
     }
-    Err(Error::BudgetExceeded { message, retry_after, .. }) => {
+    // A BudgetExceeded after `ran` came from the final commit: the call was
+    // paid for, so surface it instead of falling back
+    Err(Error::BudgetExceeded { message, retry_after, .. }) if !ran => {
         // Budget exhausted — graceful degradation
         println!("Budget exceeded: {message}");
         if let Some(delay) = retry_after {
@@ -243,9 +250,10 @@ match with_cycles(&client, config, |ctx| async move {
         }
         // Fall back to cached response, smaller model, or user message
     }
-    Err(Error::Transport(e)) => {
-        // Network error — Cycles server unreachable
+    Err(Error::Transport(e)) if !ran => {
+        // Network error before the call — Cycles server unreachable
         // Decision: fail open (skip budget check) or fail closed (deny)?
+        // The reservation may still exist on the server until it expires.
         println!("Cycles server unavailable: {e}");
     }
     Err(e) => {

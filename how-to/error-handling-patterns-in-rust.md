@@ -27,10 +27,10 @@ Error
 ├── Api { status, code, message, … } — server returned an error response
 ├── BudgetExceeded { code, message, … } — budget denial (HTTP 409 or a reserve DENY)
 ├── CommitPending { reservation_id, last_error } — settlement is durably queued
-├── CommitRecoveryFailed { … }       — fallback failed without durable journaling
+├── CommitRecoveryFailed { … }       — expired-commit fallback failed; spend unconfirmed, reconcile
 ├── Deserialization(serde_json::Error) — response body parse failure
 ├── Config(String)                    — invalid client configuration
-└── Validation(String)                — invalid request (caught before sending)
+└── Validation(String)                — invalid request or response, or the with_cycles() closure failed
 ```
 
 ## Error methods
@@ -63,7 +63,7 @@ fn handle(err: &Error) {
 
 When a reservation is denied, `with_cycles()` returns `Err(Error::BudgetExceeded { .. })`. The guarded closure does not execute.
 
-`with_cycles()` returns the same error when the final commit is rejected after the closure ran with `409 BUDGET_EXCEEDED`, `OVERDRAFT_LIMIT_EXCEEDED` or `DEBT_OUTSTANDING` (a commit rejected with `409 BUDGET_FROZEN`, for example, arrives as `Error::Api` instead). The work has then happened and been paid for, so retrying or falling back would pay twice and hide a settlement that needs reconciling. Set a flag when the closure starts, as below, to tell the two cases apart.
+`with_cycles()` returns the same error when the final commit is rejected after the closure ran with `409 BUDGET_EXCEEDED` or `OVERDRAFT_LIMIT_EXCEEDED` (a commit rejected with `409 TENANT_CLOSED`, for example, arrives as `Error::Api` instead). The work has then happened and been paid for, so retrying or falling back would pay twice and hide a settlement that needs reconciling. Set a flag when the closure starts, as below, to tell the two cases apart.
 
 ### Basic catch
 
@@ -197,10 +197,8 @@ if guard.is_capped() {
             // Reduce output length
             prompt_config.max_tokens = max_tokens as usize;
         }
-        if let Some(ref denylist) = caps.tool_denylist {
-            // Remove denied tools
-            available_tools.retain(|t| !denylist.contains(&t.name));
-        }
+        // Applies tool_allowlist (which takes precedence) and tool_denylist
+        available_tools.retain(|t| caps.is_tool_allowed(&t.name));
     }
 }
 
@@ -228,15 +226,31 @@ match result {
                 // (e.g. RESERVATION_FINALIZED) arrive as Error::Api.
                 match code {
                     Some(ErrorCode::ReservationFinalized) => {
-                        tracing::warn!("Reservation already finalized — no action needed");
+                        // COMMITTED or RELEASED. If it was released after
+                        // the work ran, the spend is not recorded: check
+                        // client.get_reservation() and, for RELEASED, record
+                        // the known actual with create_event(), using one
+                        // persisted idempotency key per settlement (a
+                        // RELEASED reservation stays RELEASED after the
+                        // event, so a fresh key on a retry charges twice).
+                        // Keys last 7 days; after that, check the ledger
+                        // before retrying
+                        tracing::warn!("Reservation already finalized — check its status");
                     }
                     _ => tracing::error!("API error 409: {message}"),
                 }
             }
             410 => {
-                // Reservation expired — work may have already run
-                tracing::warn!("Reservation expired. Recording as event.");
-                record_as_event(&client, actual_cost).await?;
+                // Only a commit_reservation() after the work ran has spend
+                // to recover: record the known actual as an event that
+                // reuses the commit's idempotency key. A 410 from release
+                // or extend needs no event. Events deduplicate for 7 days
+                // (the expired reservation lasts longer): after that, check
+                // the ledger before posting, or a lost response charges twice.
+                if commit_after_work {
+                    tracing::warn!("Reservation expired. Recording as event.");
+                    record_as_event(&client, &commit_idempotency_key, actual_cost).await?;
+                }
             }
             400 => {
                 // Invalid request — do not retry
@@ -270,7 +284,9 @@ match result {
         } else {
             tracing::error!("Transport error: {reqwest_err}");
         }
-        // All transport errors are retryable
+        // Retryable before the work runs. After it ran, retry only the
+        // settlement with its original idempotency key, never the work
+        // (for an event, within 7 days; after that, check the ledger).
     }
     _ => { /* ... */ }
 }
@@ -296,10 +312,12 @@ let result = with_cycles(&client, config, |ctx| {
 match result {
     Ok(value) => Ok(value),
 
-    // A budget error from the final commit: the work ran, so its spend
-    // needs reconciling — don't hide it behind a fallback
-    Err(e @ Error::BudgetExceeded { .. }) if work_ran => {
-        tracing::error!("Commit rejected after the work ran: {e}");
+    // The work ran, so this error came from the closure itself (Validation)
+    // or from settling it. Don't fall back or rerun the work: that pays
+    // twice. Only CommitPending means the SDK kept the settlement for
+    // replay; any other settlement failure needs reconciling.
+    Err(e) if work_ran => {
+        tracing::error!("Failed after the work ran: {e}");
         Err(e)
     }
 
@@ -315,6 +333,9 @@ match result {
         tracing::info!("Budget denied ({code:?}): {message}");
         Ok(fallback_value())
     }
+
+    // Below here the work never started: retrying won't redo it. A lost
+    // reserve response can leave a hold on the server until it expires.
 
     // Server/protocol error — check retryability
     Err(e @ Error::Api { .. }) if e.is_retryable() => {
@@ -395,14 +416,15 @@ struct AppError {
 | `BudgetExceeded` (409) from the final commit, after the work ran | No | Don't retry or fall back: the work was paid for. Reconcile the spend. |
 | `BudgetExceeded` with `code` `DebtOutstanding` (409 `DEBT_OUTSTANDING`) | Wait | Requires an operator to repay the debt. Before 0.4.0, `code` didn't exist and `error_code()` reported `BudgetExceeded`; only the message told them apart. |
 | `BudgetExceeded` with `code` `OverdraftLimitExceeded` (409 `OVERDRAFT_LIMIT_EXCEEDED`) | Wait | Requires operator intervention. Same pre-0.4.0 caveat. |
-| `CommitPending` | Replay queued | Do not compensate with a new key; drain or allow startup replay. |
-| `Api` with `ReservationExpired` (410) | No | Guard commit recovers automatically; low-level callers persist and record the known spend as a same-key event. |
-| `Api` with `ReservationFinalized` (409) | No | Already settled. No action needed. |
-| `Api` with 5xx | Yes | Retry with exponential backoff. |
-| `Transport` | Yes | Retry with exponential backoff. |
-| `Deserialization` | No | Bug — report. |
+| `CommitPending` | Replay queued | Do not compensate with a new key; drain or allow startup replay. Replay posts with the original key; for a record in event mode, an event older than the 7-day event idempotency window can charge twice if the first attempt applied, so check the ledger before replaying old records. |
+| `Api` with `ReservationExpired` (410) | No | Guard commit recovers automatically. A low-level commit that fails this way after billable work: record the known spend as an event with the commit's idempotency key (within the 7-day event idempotency window; after that, check the ledger first). A 410 from release or extend needs no event. |
+| `Api` with `ReservationFinalized` (409) | No | Committed or released. Check `get_reservation()`; if it was released after the work ran, record the spend with `create_event()` under one persisted idempotency key reused on every attempt (within the 7-day event idempotency window; after that, check the ledger first). |
+| `Api` with 5xx | Yes, before the work ran | Retry with exponential backoff. After the work ran, don't rerun it. Unless the error came wrapped in `CommitPending`, nothing is queued for replay: retry the settlement with its original request and key, or reconcile. Stop retrying and reconcile if same-key retries keep failing (an event's original response may be unrecoverable) or the 7-day event idempotency window has passed. |
+| `Transport` | Yes, before the work ran | Same as 5xx. With journaling off, a lost commit response surfaces here after the work ran: reconcile. |
+| `CommitRecoveryFailed` | No | The expired-commit fallback event failed and no durable record remains. The spend is unconfirmed (the event may have applied with its response lost): check the ledger, or retry the event with its original idempotency key within the server's 7-day event idempotency window; after that, check the ledger first. A fresh key can charge twice. |
+| `Deserialization` | No | Usually a bug — report. From a commit or event it can also mean the response was cut off after the server applied it: retry the settlement with its original key (for an event, within the 7-day event idempotency window), or reconcile. |
 | `Config` | No | Fix configuration before startup. |
-| `Validation` | No | Fix request parameters. |
+| `Validation` | No | Invalid request: fix the parameters. It also covers a malformed server response, such as an `ALLOW` without `reservation_id`: inspect the response. From `with_cycles()` it can also mean the closure returned an error after starting. `with_cycles()` then attempts a best-effort release (if that fails, the hold lasts until it expires), so check whether provider work was billed. |
 
 Use `error.is_retryable()` to check programmatically.
 
