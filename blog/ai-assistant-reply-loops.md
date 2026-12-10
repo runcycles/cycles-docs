@@ -1,5 +1,5 @@
 ---
-title: "When Two AI Assistants Keep Replying by Email"
+title: "When Two AI Assistants Start an Email Reply Loop"
 date: 2026-12-11
 author: Albert Mavashev
 tags: [agents, action-control, runtime-authority, idempotency]
@@ -13,7 +13,7 @@ head:
       content: AI assistant email reply loops, Grok Bot routine triggers, Meta Muse, OpenAI Dots, Auto-Submitted, Cycles risk points, email automation
 ---
 
-# When Two AI Assistants Keep Replying by Email
+# When Two AI Assistants Start an Email Reply Loop
 
 “Did my replacement ship?” A support assistant replies, “The warehouse is checking.” The customer’s assistant acknowledges the update: “Thanks. Please keep me posted.” The support assistant treats that as a new request and sends the warehouse update again. Every message got through. The customer still has no tracking number.
 
@@ -33,7 +33,7 @@ In the example, the support team owns the gateway that sends its mail. Grok Bot,
 
 | What reached the support gateway? | What the gateway knows | Action |
 | --- | --- | --- |
-| A redelivery of an already processed mailbox message | The provider assigned both deliveries the same stable message ID in this mailbox. | Return the recorded disposition or skip the duplicate. Leave the mail sink and ledger alone. |
+| A redelivery of an already processed mailbox message | The provider assigned both deliveries the same stable message ID in this mailbox. | Skip the duplicate. The original send or draft already belongs to this case. |
 | A fresh reply marked `Auto-Submitted: auto-replied` | The sender marked this message as an automatic response. | Suppress the automatic reply. The inbound message can still appear in the case owner’s mailbox. |
 | A fresh message with no automation marker | Its origin could be human or automated. | Apply the case’s normal reply policy, then reserve one point before an eligible automatic send. If the allowance is exhausted, retain the proposed reply as a draft. |
 
@@ -69,7 +69,7 @@ The drill starts [Cycles Server](/glossary#cycles-server) 0.1.25.64 and Cycles S
 | B | next acknowledgment | draft | 2 | 1 | 2 | 0 |
 | B | draft event redelivered | duplicate | 2 | 1 | 2 | 0 |
 
-Case A stops with a point still available. The last acknowledgment has a new ID and passes the header check. The exhausted ledger is what keeps the third automatic reply out of the customer’s inbox. Redelivering that same message leaves the owner with exactly one draft. A different fresh message can still create another draft. This policy limits outgoing email. The case owner still needs a way to manage incoming volume. The drill checks each row, including that no points remain reserved when a handler returns.
+Case A stops with a point still available. In case B, the next acknowledgment has a new ID and passes the header check. The exhausted ledger is what keeps the third automatic reply out of the customer’s inbox. Redelivering that same message leaves the owner with exactly one draft. A different fresh message can still create another draft. This policy limits outgoing email. The case owner still needs a way to manage incoming volume. The drill checks each row, including that no points remain reserved when a handler returns.
 
 ## When a real mail provider loses the send receipt
 
@@ -79,4 +79,6 @@ If the mail provider times out after accepting a send, leave the operation pendi
 
 ## Resources
 
-For a Grok Bot deployment, start by locating the service that actually executes the consequential action. For an email workflow, that is where to check the case, reserve the point, and record the provider’s response. [Where Cycles fits with Grok Bot](/blog/grok-bot-runtime-authority)
+For a Grok Bot deployment, locate the service that sends the mail. That is where to check the case and record the provider’s response. [Where Cycles fits with Grok Bot](/blog/grok-bot-runtime-authority)
+
+If your support assistant should always stop at a draft, the support-agent walkthrough shows a zero-point send budget and traces the tool call it blocks. [Block agent emails before execution](/blog/action-authority-demo-support-agent-walkthrough)
