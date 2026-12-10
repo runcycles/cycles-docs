@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from email.message import EmailMessage
+from itertools import count
 import json
 from time import monotonic
 from urllib.error import HTTPError
@@ -70,7 +71,7 @@ class Ledger:
         hold = request(f"{RUNTIME}/reservations", self.headers, {
             "idempotency_key": f"{op}-reserve", "subject": self.subject,
             "action": {"kind": "message.email", "name": "support_auto_reply"},
-            "estimate": ONE, "ttl_ms": 60000, "overage_policy": "REJECT",
+            "estimate": ONE, "ttl_ms": 30000, "overage_policy": "REJECT",
         })
         rid = hold["reservation_id"]
         if (hold.get("decision") != "ALLOW" or hold.get("caps")
@@ -108,7 +109,7 @@ class SupportCase:
     """One pre-routed case in one mailbox. The event loop delivers serially."""
     case_id: str
     ledger: Ledger
-    seen: set = field(default_factory=set)
+    seen: set  # Shared by all cases in this simulated mailbox.
     outbox: list = field(default_factory=list)
     drafts: list = field(default_factory=list)
 
@@ -156,23 +157,27 @@ def verify(case, label, actual, expected):
 def main():
     ledgers = setup()
     print("case | incoming message | decision | sent | drafts | spent | reserved")
+    mailbox_ids = count(1)
+    seen_ids = set()
     for case_id, mark in (("case-a", True), ("case-b", False)):
-        case = SupportCase(case_id, ledgers[case_id])
+        case = SupportCase(case_id, ledgers[case_id], seen_ids)
+        original_id = f"mail-{next(mailbox_ids)}"
         original = message("Did my replacement ship?")
-        verify(case, "customer question", case.receive("mail-01", original),
+        verify(case, "customer question", case.receive(original_id, original),
                ("sent", 1, 0, 1, 0))
-        verify(case, "redelivery", case.receive("mail-01", original),
+        verify(case, "redelivery", case.receive(original_id, original),
                ("duplicate", 1, 0, 1, 0))
         reply = acknowledge(case.outbox[-1], mark)
-        decision = case.receive("mail-02", reply)
+        decision = case.receive(f"mail-{next(mailbox_ids)}", reply)
         if mark:
-            verify(case, "marked acknowledgement", decision, ("suppressed", 1, 0, 1, 0))
+            verify(case, "marked acknowledgment", decision, ("suppressed", 1, 0, 1, 0))
         else:
-            verify(case, "unmarked acknowledgement", decision, ("sent", 2, 0, 2, 0))
+            verify(case, "unmarked acknowledgment", decision, ("sent", 2, 0, 2, 0))
+            next_id = f"mail-{next(mailbox_ids)}"
             next_reply = acknowledge(case.outbox[-1], mark=False)
-            verify(case, "next acknowledgement", case.receive("mail-03", next_reply),
+            verify(case, "next acknowledgment", case.receive(next_id, next_reply),
                    ("draft", 2, 1, 2, 0))
-            verify(case, "draft event redelivered", case.receive("mail-03", next_reply),
+            verify(case, "draft event redelivered", case.receive(next_id, next_reply),
                    ("duplicate", 2, 1, 2, 0))
 
 

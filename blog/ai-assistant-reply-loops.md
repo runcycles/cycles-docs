@@ -1,5 +1,5 @@
 ---
-title: "When Two AI Assistants Keep Replying"
+title: "When Two AI Assistants Keep Replying by Email"
 date: 2026-12-11
 author: Albert Mavashev
 tags: [agents, action-control, runtime-authority, idempotency]
@@ -13,7 +13,7 @@ head:
       content: AI assistant email reply loops, Grok Bot routine triggers, Meta Muse, OpenAI Dots, Auto-Submitted, Cycles risk points, email automation
 ---
 
-# When Two AI Assistants Keep Replying
+# When Two AI Assistants Keep Replying by Email
 
 “Did my replacement ship?” A support assistant replies, “The warehouse is checking.” The customer’s assistant acknowledges the update: “Thanks. Please keep me posted.” The support assistant treats that as a new request and sends the warehouse update again. Every message got through. The customer still has no tracking number.
 
@@ -25,9 +25,9 @@ Look at the inbox and each acknowledgment has a fresh message ID. A duplicate-de
 
 Grok Bot documents the first step directly. A routine can start when an allowed sender emails the Bot’s address, with filters for sender, subject, replies, authentication, and attachments. The customer in our example belongs on the allowlist. Their assistant’s acknowledgment can come from the same account as their original question. [Grok Bot routine triggers](https://docs.grok.com/grok-bot/routine-triggers)
 
-OpenAI’s Dots for Business guide distinguishes receiving a message from granting its sender authority to direct the dot. Meta describes a related choice for Muse: a user can let it read their email and keep control over sending. Those controls matter when configuring the assistant. The operator of the support mailbox can make a further promise about its own behavior: after two automatic sends on this case, another proposed reply goes to a person. [Dots for Business](https://openai.com/business/dots/) · [Meta’s guide to Muse permissions](https://about.fb.com/news/2026/11/muse-is-rolling-out-to-more-people-around-the-world-muse-does-the-work-you-stay-in-control/)
+OpenAI’s Dots for Business page distinguishes receiving a message from granting its sender authority to direct the dot. Meta describes a related choice for Muse: a user can let it read their email and keep control over sending. Those controls matter when configuring the assistant. The operator of the support mailbox can make a further promise about its own behavior: after two automatic sends on this case, another proposed reply goes to a person. [Dots for Business](https://openai.com/business/dots/) · [Meta’s guide to Muse permissions](https://about.fb.com/news/2026/11/muse-is-rolling-out-to-more-people-around-the-world-muse-does-the-work-you-stay-in-control/)
 
-We’ll test that promise with two local mail fixtures. The partner fixture acknowledges each support reply it receives. The support fixture proposes the same warehouse update each time. These deliberately simple behaviors let us change one thing: whether the partner marks its acknowledgment as automatic.
+In the example, the support team owns the gateway that sends its mail. Grok Bot, Dots, and Muse illustrate how work can start or be authorized. The drill uses two local mail fixtures. The partner fixture acknowledges each support reply it receives. The support fixture proposes the same warehouse update each time. The partner deliberately acknowledges even a marked automatic reply. In one case it marks its own acknowledgment. In the other it omits that marker. A support team controls how its gateway responds in both cases.
 
 ## Three decisions before sending an automatic reply
 
@@ -41,9 +41,9 @@ Email already has guidance for the second row. RFC 3834 §2 recommends suppressi
 
 ## Put the reply allowance on the support case
 
-Two automatic replies per case is an illustrative policy. A production support team might use the first for acknowledgment and the second for a substantive update. Whether there is anything new to say is the application’s decision. **An available point is permission to spend one unit of the allowance. It supplies no reason to send the message.** [How Cycles meters caller-assigned action exposure](/blog/beyond-budget-how-cycles-controls-agent-actions)
+Two automatic replies per case is an illustrative policy. A production support team might use the first for acknowledgment and the second for a substantive update. Whether there is anything new to say is the application’s decision. **A point can fund a warehouse update. Only the warehouse can tell the assistant something worth sending.** [How Cycles meters caller-assigned action exposure](/blog/beyond-budget-how-cycles-controls-agent-actions)
 
-The drill routes messages to an existing case before the handler sees them. Its Cycles subject is `tenant / app:support / workflow:<case-id>`. The setup process provisions a two-point `RISK_POINTS` ledger for each case. The runtime key can reserve, commit, release, and read balances. Enable sending for a case only after its exact ledger exists. A funded parent could otherwise admit the send. Every worker handling that case needs to use the same ledger, including after a handoff. Resolve the case from trusted ticket records: if an inbound subject line could create a new budget, a change from “Replacement” to “Re: Replacement” could buy two more sends. [How Cycles derives budget scopes](/protocol/how-scope-derivation-works-in-cycles)
+The drill routes messages to an existing case before the handler sees them. The resulting Cycles scope path is `tenant:<tenant-id>/app:support/workflow:<case-id>`. The setup process provisions a two-point `RISK_POINTS` ledger for each case. The runtime key can reserve, commit, release, and read balances. Enable sending for a case only after its exact ledger exists. A funded parent could otherwise admit the send. Every worker handling that case needs to use the same ledger, including after a handoff. Resolve the case from trusted ticket records: if an inbound subject line could create a new budget, a change from “Replacement” to “Re: Replacement” could buy two more sends. [How Cycles derives budget scopes](/protocol/how-scope-derivation-works-in-cycles)
 
 For each eligible automatic reply the handler obtains a one-point Cycles [reservation](/glossary#reservation). It appends the message to the local mail sink, which accepts immediately, then commits the point. A `409 BUDGET_EXCEEDED` leaves the reply in the case owner’s draft list. This gateway bounds only the support side’s sends. The customer’s assistant can still send mail, and a human can still answer the customer when the warehouse supplies a tracking number. [How reserve-commit works](/protocol/how-reserve-commit-works-in-cycles) · [What our outreach agent taught us about drafts and sends](/blog/we-put-cycles-in-front-of-our-own-outreach-agent)
 
@@ -58,24 +58,24 @@ docker compose -p cycles-reply-loops down -v
 
 The drill starts [Cycles Server](/glossary#cycles-server) 0.1.25.64 and Cycles Server Admin 0.1.25.60 on a private Docker network. Both mailboxes are simulated. Each run creates a fresh [tenant](/glossary#tenant), and every balance in the table comes from the running server. Counts are cumulative within each case.
 
-| Case and incoming message | Decision | Support emails sent | Drafts | Points spent |
-| --- | --- | ---: | ---: | ---: |
-| A · original customer question | Send | 1 | 0 | 1 |
-| A · same question redelivered | Duplicate | 1 | 0 | 1 |
-| A · marked acknowledgment | Suppress | 1 | 0 | 1 |
-| B · original customer question | Send | 1 | 0 | 1 |
-| B · same question redelivered | Duplicate | 1 | 0 | 1 |
-| B · fresh unmarked acknowledgment | Send | 2 | 0 | 2 |
-| B · another unmarked acknowledgment | Draft | 2 | 1 | 2 |
-| B · that last message redelivered | Duplicate | 2 | 1 | 2 |
+| Case | Incoming message | Decision | Sent | Drafts | Spent | Reserved |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| A | customer question | sent | 1 | 0 | 1 | 0 |
+| A | redelivery | duplicate | 1 | 0 | 1 | 0 |
+| A | marked acknowledgment | suppressed | 1 | 0 | 1 | 0 |
+| B | customer question | sent | 1 | 0 | 1 | 0 |
+| B | redelivery | duplicate | 1 | 0 | 1 | 0 |
+| B | unmarked acknowledgment | sent | 2 | 0 | 2 | 0 |
+| B | next acknowledgment | draft | 2 | 1 | 2 | 0 |
+| B | draft event redelivered | duplicate | 2 | 1 | 2 | 0 |
 
-Case A stops with a point still available. Case B shows why a case-level allowance earns its place. The last acknowledgment has a new ID and passes the header check. The exhausted ledger is what keeps the third automatic reply out of the customer’s inbox. Redelivering that same message leaves the owner with exactly one draft. A different fresh message can still create another draft. This policy limits outgoing email. The case owner still needs a way to manage incoming volume. The drill checks each row, including that no points remain reserved when a handler returns.
+Case A stops with a point still available. The last acknowledgment has a new ID and passes the header check. The exhausted ledger is what keeps the third automatic reply out of the customer’s inbox. Redelivering that same message leaves the owner with exactly one draft. A different fresh message can still create another draft. This policy limits outgoing email. The case owner still needs a way to manage incoming volume. The drill checks each row, including that no points remain reserved when a handler returns.
 
 ## When a real mail provider loses the send receipt
 
-The fixture delivers events serially and retains its records for one run. For a real mailbox, persist the inbound event and atomically claim its provider ID within the mailbox before two workers can start the same reply. Keep the case ID, outbound operation ID, Cycles reservation ID, and delivery state together. That record lets a replacement worker distinguish a draft from a send whose receipt is missing. [Retry storms and idempotency](/blog/retry-storms-and-idempotency-in-agent-budget-systems)
+The fixture delivers events serially and retains its records for one run. For a real mailbox, persist the inbound event and atomically claim its provider ID within the mailbox before two workers can start the same reply. Before calling the mail provider, durably record the pending send and make every worker honor the case block. Store the case ID, outbound operation ID, Cycles reservation ID, and delivery state together. If a worker dies after the provider accepts the email, its replacement still sees the block. That record lets a replacement worker distinguish a draft from a send whose receipt is missing. [Retry storms and idempotency](/blog/retry-storms-and-idempotency-in-agent-budget-systems)
 
-If the mail provider times out after accepting a send, leave the operation pending. Reconcile it using the provider’s supported lookup or idempotent-send facility. Keep fresh automatic sends on that case blocked across workers until the provider outcome and the corresponding Cycles charge have both been reconciled. If the send succeeded, replay the original commit key and amount before considering any accounting correction for an expired reservation. A timeout alone is insufficient evidence to release the point or post the same email again. [Recovering an action after two lost replies](/blog/ai-agent-flight-holds)
+If the mail provider times out after accepting a send, leave the operation pending. Reconcile it using the provider’s supported lookup or idempotent-send facility. Keep fresh automatic sends on that case blocked across workers until the provider outcome and the corresponding Cycles charge have both been reconciled. Once the provider confirms acceptance, commit the point using the operation’s original reservation ID and deterministic commit key. If a commit reply was lost, replay that same key and amount. Make a separate idempotent accounting correction only after confirming that the original charge never settled and its reservation can no longer settle. A timeout alone is insufficient evidence to release the point or post the same email again. [Recovering an action after two lost replies](/blog/ai-agent-flight-holds)
 
 ## Resources
 
