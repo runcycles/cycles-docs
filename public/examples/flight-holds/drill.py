@@ -49,7 +49,7 @@ def setup():
         })
         return {"X-Cycles-API-Key": result["key_secret"]}
 
-    # Simulate a single UTC placement day. The travel date in WINDOW is independent.
+    # Simulate a single UTC admission day. The travel date in WINDOW is independent.
     subject = {"tenant": tenant, "app": TRAVELER, "workflow": "day-2026-12-10"}
     scope = "/".join(f"{kind}:{value}" for kind, value in subject.items())
     request(f"{ADMIN}/budgets", key("setup", ["budgets:write"]), {
@@ -185,13 +185,16 @@ def main():
         start.wait(timeout=10)
         return name, service.place(name, flight)
 
-    def snapshot(label, expected):
+    def snapshot(label, expected, expected_itinerary):
         spent, reserved = ledger.balance()
         actual = (len(inventory.active), len(inventory.placed), inventory.calls, spent, reserved)
+        itinerary = inventory.itinerary()
+        if itinerary != expected_itinerary:
+            raise RuntimeError(f"{label}: expected itinerary {expected_itinerary}, got {itinerary}")
         if actual != expected:
             raise RuntimeError(f"{label}: expected {expected}, got {actual}")
         print(f"{label:<20} " + " ".join(f"{n:>8}" for n in actual)
-              + f"  {inventory.itinerary()}")
+              + f"  {itinerary}")
 
     print("step                   active   placed    calls    spent reserved  itinerary")
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -199,23 +202,24 @@ def main():
         results = dict(call.result() for call in calls)
     if sorted(results.values()) != ["occupied", "placed"]:
         raise RuntimeError(f"Unexpected route results: {results}")
-    snapshot("race", (1, 1, 2, 1, 0))
     winner = next(op for op in results if results[op] == "placed")
+    winning_flight = "morning" if winner == "website" else "afternoon"
+    snapshot("race", (1, 1, 2, 1, 0), winning_flight)
     inventory.cancel(winner)
-    snapshot("cancel winner", (0, 1, 2, 1, 0))
+    snapshot("cancel winner", (0, 1, 2, 1, 0), "empty")
     if service.place("second", "evening", lose_reply=True) != "pending":
         raise RuntimeError("Expected pending response")
-    snapshot("lost reply", (1, 2, 3, 1, 1))
+    snapshot("lost reply", (1, 2, 3, 1, 1), "evening")
     if service.place("second", "evening") != "placed":
         raise RuntimeError("Lookup failed to recover the accepted hold")
-    snapshot("retry", (1, 2, 3, 2, 0))
+    snapshot("retry", (1, 2, 3, 2, 0), "evening")
     inventory.cancel("second")
     if service.place("third", "morning") != "placed":
         raise RuntimeError("Third placement should succeed")
     inventory.cancel("third")
     if service.place("fourth", "afternoon") != "budget unavailable":
         raise RuntimeError("Fourth placement should be denied")
-    snapshot("fourth refused", (0, 3, 4, 3, 0))
+    snapshot("fourth refused", (0, 3, 4, 3, 0), "empty")
 
 
 if __name__ == "__main__":
