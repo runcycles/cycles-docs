@@ -734,3 +734,17 @@ date,repo,rank,referrer,views,uniques
 2026-12-06,langchain-runcycles,1,github.com,1,1
 2026-12-06,cycles-server-events,1,github.com,20,1
 2026-12-06,cycles-server,1,github.com,16,2
+2026-12-20,cycles-docs,1,github.com,37,1
+2026-12-20,cycles-client-python,1,github.com,1,1
+2026-12-20,cycles-dashboard,1,github.com,2,1
+2026-12-20,cycles-server-events,1,github.com,3,2
+2026-12-20,.github,1,github.com,5,1
+2026-12-20,cycles-protocol,1,github.com,8,1
+2026-12-20,cycles-server,1,github.com,29,3
+2026-12-20,cycles-spring-boot-starter,1,github.com,3,1
+2026-12-20,cycles-spring-ai-starter,1,github.com,6,1
+2026-12-20,cycles-client-rust,1,github.com,4,1
+2026-12-20,cycles-client-rust,2,kdocs.cn,1,1
+2026-12-20,cycles-server-admin,1,github.com,6,1
+2026-12-20,cycles-openai-agents,1,github.com,4,1
+2026-12-20,cycles-claude-plugin,1,github.com,1,1
