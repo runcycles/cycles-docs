@@ -7,7 +7,7 @@
     "@resvg/resvg-js": "^2.6.2",
     "finalhandler": "^2.1.1",
     "puppeteer": "^26.0.0",
-    "satori": "^0.64.3",
+    "satori": "^0.66.1",
     "serve-static": "^2.2.1",
     "sharp": "^0.35.6",
     "vitepress": "^1.6.3",
