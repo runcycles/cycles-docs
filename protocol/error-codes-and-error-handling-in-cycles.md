@@ -108,7 +108,7 @@ Note: commits with ALLOW_IF_AVAILABLE never return 409. Instead, the charge is c
 
 ### BUDGET_FROZEN (409)
 
-The budget scope has been frozen by an operator. Operations that would modify the budget (reserve, commit, event) are rejected while the scope is frozen.
+The budget scope has been frozen by an operator. New reservations, direct debit events (`POST /v1/events`) and admin funding operations are rejected while the scope is frozen. Existing reservations can still be committed, released and extended.
 
 **What to do:** wait for the operator to unfreeze the budget, or escalate. Not retryable until the freeze is lifted.
 

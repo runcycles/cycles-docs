@@ -210,7 +210,7 @@ curl -s -X POST 'http://localhost:7979/v1/admin/budgets/freeze?scope=tenant:acme
   -d '{"reason": "Investigating runaway agent"}' | jq .
 ```
 
-Transitions budget status from ACTIVE → FROZEN. All new reservations, commits, and fund operations against this budget will be blocked (reservations return `BUDGET_FROZEN`, commits and fund return 409). Existing active reservations can only be released, not committed. Emits a `budget.frozen` event.
+Transitions budget status from ACTIVE → FROZEN. New reservations, direct debit events (`POST /v1/events`) and fund operations against this budget are rejected with `409 BUDGET_FROZEN`. Existing reservations are not affected: they can still be committed, released and extended. Emits a `budget.frozen` event.
 
 ### Unfreeze a budget
 
