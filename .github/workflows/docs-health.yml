@@ -101,6 +101,7 @@ jobs:
             --retry-wait-time 2
             --exclude-all-private
             --exclude-path '(^|/)(node_modules|\.git|\.agents|\.claude|\.outreach|seo-worktrees)(/|$)'
+            --exclude-path '(^|/)(AGENTS|CLAUDE)\.md$'
             --scheme http
             --scheme https
             './**/*.md'

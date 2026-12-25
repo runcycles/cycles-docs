@@ -110,7 +110,7 @@ user monitor on >CHANGE_ME_MONITOR_PASSWORD +ping +info
 
 - **`default`** is the Cycles services' account. Its password must equal `REDIS_PASSWORD` in every service. `-@dangerous` denies administrative commands such as `FLUSHALL`, `FLUSHDB`, `KEYS`, `CONFIG`, `DEBUG`, `SHUTDOWN`, `MONITOR` and `ACL SETUSER`. The services need none of them. They use data commands, `EVAL`/`EVALSHA`, `SCRIPT LOAD`, `SCAN`, `TIME`, `BLMOVE` and connection commands such as `AUTH`, `HELLO`, `PING` and `CLIENT SETNAME`.
 - **`~*`** grants every key. The services use many key prefixes, some keys have no prefix (the Admin Server's `tenants` set), and releases add new ones, so a hand-written key-pattern list breaks services, often only after an upgrade.
-- **`admin`** is for trusted Redis administrators, including the [backup and restore runbook](./redis-backup-restore-disaster-recovery.md), which needs `CONFIG`, `BGSAVE` and `INFO`. Run its `redis-cli` commands with `--user admin --pass ...`.
+- **`admin`** is for trusted Redis administrators, including the [backup and restore runbook](/how-to/redis-backup-restore-disaster-recovery), which needs `CONFIG`, `BGSAVE` and `INFO`. Run its `redis-cli` commands with `--user admin --pass ...`.
 - **`monitor`** is for health probes and metrics exporters that need only `PING` and `INFO`. Add commands your exporter needs.
 - The Events Service can instead use its own named user with the same permissions as `default`, set through `REDIS_USERNAME` and `REDIS_PASSWORD`.
 
