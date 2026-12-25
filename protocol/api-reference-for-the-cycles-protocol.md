@@ -290,8 +290,6 @@ curl -X POST http://localhost:7878/v1/reservations/res-abc-123/commit \
 | 403 | `FORBIDDEN` | Reservation owned by different tenant |
 | 404 | `NOT_FOUND` | Reservation does not exist |
 | 409 | `BUDGET_EXCEEDED` | Actual exceeds budget (REJECT only) |
-| 409 | `BUDGET_FROZEN` | Budget scope is frozen |
-| 409 | `BUDGET_CLOSED` | Budget scope is permanently closed |
 | 409 | `OVERDRAFT_LIMIT_EXCEEDED` | Debt would exceed limit (ALLOW_WITH_OVERDRAFT) |
 | 409 | `RESERVATION_FINALIZED` | Already committed or released |
 | 409 | `TENANT_CLOSED` | Owning tenant's status is `CLOSED` (spec v0.1.25.13, cycles-server 0.1.25.47+); takes precedence over reservation-state errors for non-replay requests |
