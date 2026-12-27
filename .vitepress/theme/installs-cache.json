@@ -1,91 +1,91 @@
 {
-  "npm": 12152,
-  "pypi": 7948,
-  "crates": 167,
-  "clones": 179624,
+  "npm": 13657,
+  "pypi": 8157,
+  "crates": 182,
+  "clones": 182617,
   "clonesByRepo": {
     ".github": {
-      "count": 2652,
-      "lastSeenDay": "2026-12-05"
+      "count": 2713,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-server-admin": {
-      "count": 22126,
-      "lastSeenDay": "2026-12-05"
+      "count": 22295,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-server": {
-      "count": 22638,
-      "lastSeenDay": "2026-12-05"
+      "count": 22964,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-protocol": {
-      "count": 12867,
-      "lastSeenDay": "2026-12-05"
+      "count": 13002,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-client-python": {
-      "count": 3774,
-      "lastSeenDay": "2026-12-05"
+      "count": 3944,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-spring-boot-starter": {
-      "count": 4427,
-      "lastSeenDay": "2026-12-05"
+      "count": 4624,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-agent-action-authority-demo": {
-      "count": 1029,
-      "lastSeenDay": "2026-12-05"
+      "count": 1070,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-dashboard": {
-      "count": 29440,
-      "lastSeenDay": "2026-12-05"
+      "count": 29604,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-server-events": {
-      "count": 7520,
-      "lastSeenDay": "2026-12-05"
+      "count": 7667,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-runaway-demo": {
-      "count": 1570,
-      "lastSeenDay": "2026-12-05"
+      "count": 1618,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-client-typescript": {
-      "count": 6059,
-      "lastSeenDay": "2026-12-05"
+      "count": 6279,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-docs": {
-      "count": 29818,
-      "lastSeenDay": "2026-12-05"
+      "count": 30018,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-openai-agents": {
-      "count": 2200,
-      "lastSeenDay": "2026-12-05"
+      "count": 2363,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-openclaw-budget-guard": {
-      "count": 4326,
-      "lastSeenDay": "2026-12-05"
+      "count": 4489,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-client-rust": {
-      "count": 3954,
-      "lastSeenDay": "2026-12-05"
+      "count": 4100,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-mcp-server": {
-      "count": 9227,
-      "lastSeenDay": "2026-12-05"
+      "count": 9474,
+      "lastSeenDay": "2026-12-26"
     },
     "langchain-runcycles": {
-      "count": 3767,
-      "lastSeenDay": "2026-12-05"
+      "count": 3878,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-spring-ai-starter": {
-      "count": 9311,
-      "lastSeenDay": "2026-12-05"
+      "count": 9464,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-ap2-python": {
-      "count": 1263,
-      "lastSeenDay": "2026-12-05"
+      "count": 1308,
+      "lastSeenDay": "2026-12-26"
     },
     "cycles-claude-plugin": {
-      "count": 1656,
-      "lastSeenDay": "2026-12-05"
+      "count": 1743,
+      "lastSeenDay": "2026-12-26"
     }
   },
-  "releases": 1,
+  "releases": 3,
   "releasesByRepo": {
     "cycles-spring-boot-starter": 0,
     "cycles-runaway-demo": 0,
@@ -98,7 +98,7 @@
     "cycles-client-typescript": 0,
     "cycles-openclaw-budget-guard": 0,
     "cycles-server-events": 0,
-    "cycles-mcp-server": 1,
+    "cycles-mcp-server": 3,
     "cycles-client-rust": 0,
     "cycles-server": 0,
     "cycles-server-admin": 0,
@@ -110,20 +110,20 @@
   },
   "ghPackages": 3439,
   "maven": 1901,
-  "total": 25608,
-  "fetchedAt": "2026-12-06T14:51:52.966Z",
+  "total": 27339,
+  "fetchedAt": "2026-12-27T12:19:48.787Z",
   "npmByPackage": {
-    "runcycles": 4188,
-    "@runcycles/mcp-server": 3882,
-    "@runcycles/openclaw-budget-guard": 4082
+    "runcycles": 4866,
+    "@runcycles/mcp-server": 4328,
+    "@runcycles/openclaw-budget-guard": 4463
   },
   "pypiByPackage": {
     "runcycles": 4039,
-    "runcycles-openai-agents": 978,
+    "runcycles-openai-agents": 1187,
     "langchain-runcycles": 2212,
     "runcycles-ap2": 719
   },
   "cratesByPackage": {
-    "runcycles": 167
+    "runcycles": 182
   }
 }
