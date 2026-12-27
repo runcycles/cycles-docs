@@ -108,7 +108,7 @@ Note: commits with ALLOW_IF_AVAILABLE never return 409. Instead, the charge is c
 
 ### BUDGET_FROZEN (409)
 
-The budget scope has been frozen by an operator. Operations that would modify the budget (reserve, commit, event) are rejected while the scope is frozen.
+The budget scope has been frozen by an operator. New reservations, direct debit events (`POST /v1/events`) and admin funding operations are rejected while the scope is frozen. Existing reservations can still be committed, released and extended.
 
 **What to do:** wait for the operator to unfreeze the budget, or escalate. Not retryable until the freeze is lifted.
 
@@ -264,8 +264,6 @@ Note: decide returns `200` with `decision: DENY` for budget-state conditions (in
 | Error | HTTP | Meaning |
 |---|---|---|
 | BUDGET_EXCEEDED | 409 | Actual exceeds budget (REJECT only) |
-| BUDGET_FROZEN | 409 | Budget scope is frozen |
-| BUDGET_CLOSED | 409 | Budget scope is permanently closed |
 | TENANT_CLOSED | 409 | Owning tenant is closed (cycles-server 0.1.25.47+, spec v0.1.25.13); takes precedence over reservation-state errors for non-replay requests |
 | OVERDRAFT_LIMIT_EXCEEDED | 409 | Debt would exceed limit (ALLOW_WITH_OVERDRAFT) |
 | RESERVATION_EXPIRED | 410 | Past TTL + grace period |
@@ -327,7 +325,7 @@ Separately from the 4xx error code list, `POST /v1/decide` and `POST /v1/reserva
 | reason_code | Meaning |
 |---|---|
 | `BUDGET_EXCEEDED` | Remaining amount insufficient on at least one derived scope (evaluated against the requested `estimate.amount`). |
-| `BUDGET_FROZEN` | A derived scope has a budget in `FROZEN` status (operator-set, no mutations allowed). |
+| `BUDGET_FROZEN` | A derived scope has a budget in `FROZEN` status (operator-set: no new reservations or events; existing reservations can still be committed, released and extended). |
 | `BUDGET_CLOSED` | A derived scope has a budget in `CLOSED` status (permanently closed). |
 | `BUDGET_NOT_FOUND` | No budget exists at any derived scope in the requested unit. On non-dry reserve and `/v1/events` paths this same underlying condition surfaces as `HTTP 404` with `error=NOT_FOUND` instead. |
 | `OVERDRAFT_LIMIT_EXCEEDED` | Either `debt + delta > overdraft_limit` on commit, OR the scope is in over-limit state (`is_over_limit=true`) and no new reservations are permitted until reconciled. |

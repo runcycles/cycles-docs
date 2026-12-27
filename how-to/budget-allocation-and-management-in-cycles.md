@@ -252,7 +252,7 @@ curl -s -X POST "http://localhost:7979/v1/admin/budgets/unfreeze?scope=tenant:ac
 Transitions FROZEN → ACTIVE. Reservations resume immediately. Emits a `budget.unfrozen` webhook event. Returns 409 if the budget is already active or closed.
 
 ::: tip When to freeze vs. adjust budget
-**Freeze** when you need to stop all activity immediately while investigating. The budget allocation and history are preserved. **Adjust the budget** (PATCH or fund) when you want to change how much is available. Freeze is an operational control; budget adjustment is a financial control.
+**Freeze** when you need to stop new spend immediately while investigating. Reservations that already exist can still be committed, released or extended. The budget allocation and history are preserved. **Adjust the budget** (PATCH or fund) when you want to change how much is available. Freeze is an operational control; budget adjustment is a financial control.
 :::
 
 ## Adjusting budget allocation
