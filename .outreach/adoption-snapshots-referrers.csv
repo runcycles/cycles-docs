@@ -734,3 +734,9 @@ date,repo,rank,referrer,views,uniques
 2026-12-06,langchain-runcycles,1,github.com,1,1
 2026-12-06,cycles-server-events,1,github.com,20,1
 2026-12-06,cycles-server,1,github.com,16,2
+2026-12-27,cycles-docs,1,github.com,1,1
+2026-12-27,cycles-openclaw-budget-guard,1,DuckDuckGo,1,1
+2026-12-27,cycles-server,1,github.com,16,1
+2026-12-27,cycles-client-rust,1,Google,1,1
+2026-12-27,cycles-client-rust,2,kdocs.cn,1,1
+2026-12-27,cycles-protocol,1,Google,1,1
