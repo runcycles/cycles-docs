@@ -76,9 +76,11 @@ jobs:
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
+      # Keep the default ref: this job also saves a cache, and CodeQL flags
+      # checking out workflow_run.head_sha alongside that
+      # (actions/cache-poisoning/direct-cache). If main moves during a deploy,
+      # a not-yet-deployed link can fail once; the next deploy re-checks it.
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Restore link-check cache
         uses: actions/cache@v6
