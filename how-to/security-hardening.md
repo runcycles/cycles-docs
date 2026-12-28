@@ -249,7 +249,7 @@ For service-to-service communication within a trusted network (e.g., Kubernetes 
 The Cycles Server Docker images run as a non-root user by default. Verify (the image's entrypoint launches the Java server, so `whoami` must be passed with `--entrypoint` — appending it as a command argument is ignored):
 
 ```bash
-docker run --rm --entrypoint whoami ghcr.io/runcycles/cycles-server:0.1.25.64
+docker run --rm --entrypoint whoami ghcr.io/runcycles/cycles-server:0.1.25.65
 ```
 
 ### Pin image versions
@@ -257,7 +257,7 @@ docker run --rm --entrypoint whoami ghcr.io/runcycles/cycles-server:0.1.25.64
 Use specific version tags, not `latest`:
 
 ```yaml
-image: ghcr.io/runcycles/cycles-server:0.1.25.64  # Pinned
+image: ghcr.io/runcycles/cycles-server:0.1.25.65  # Pinned
 # NOT: ghcr.io/runcycles/cycles-server:latest   # Unpinned
 ```
 
@@ -267,7 +267,7 @@ Mount the container filesystem as read-only:
 
 ```yaml
 cycles-server:
-  image: ghcr.io/runcycles/cycles-server:0.1.25.64
+  image: ghcr.io/runcycles/cycles-server:0.1.25.65
   read_only: true
   tmpfs:
     - /tmp
