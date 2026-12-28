@@ -765,3 +765,9 @@ date,repo,rank,referrer,views,uniques
 2026-12-20,cycles-server-admin,1,github.com,6,1
 2026-12-20,cycles-openai-agents,1,github.com,4,1
 2026-12-20,cycles-claude-plugin,1,github.com,1,1
+2026-12-27,cycles-docs,1,github.com,1,1
+2026-12-27,cycles-openclaw-budget-guard,1,DuckDuckGo,1,1
+2026-12-27,cycles-server,1,github.com,16,1
+2026-12-27,cycles-client-rust,1,Google,1,1
+2026-12-27,cycles-client-rust,2,kdocs.cn,1,1
+2026-12-27,cycles-protocol,1,Google,1,1
