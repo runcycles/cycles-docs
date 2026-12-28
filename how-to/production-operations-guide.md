@@ -349,13 +349,13 @@ This guarantee begins only after the integration knows the actual amount and ini
 
 **Response:**
 1. **Inspect the SDK journal and application logs.** Check for journal I/O failures, quarantined records, retained authentication failures, retry exhaustion, and event-fallback failures. The default base directory is `~/.runcycles/commit-journal`.
-2. **Restore connectivity or credentials and restart/drain the client.** Replay uses the stored idempotency key. Configure the tenant explicitly so the journal partition remains discoverable after API-key rotation.
-3. **Confirm ledger convergence:**
+2. **Restore connectivity or credentials and restart/drain the client.** Investigate pending records that are close to seven days old or older before you replay them: the runtime keeps an event's idempotency key for seven days, so replaying an already accepted fallback event after that can [record the spend twice](/protocol/sdk-settlement-recovery-and-durability#expired-commits-become-direct-events). Replay uses the stored idempotency key. Configure the tenant explicitly so the journal partition remains discoverable after API-key rotation.
+3. **Confirm convergence.** If step 1 found no journal write failures and no quarantined record for the reservation, wait until the journal has no record for the reservation: the SDK removes one only after a proven settlement or an understood terminal rejection. A quarantined record is not replayed, and after a write failure an empty journal proves nothing, so in those cases rely only on the server. Check the reservation:
    ```bash
-   curl -s "http://localhost:7979/v1/events" \
-     -H "X-Cycles-API-Key: $API_KEY" \
-     | jq '.events[] | select(.event_type == "event.applied") | {event_id, data}'
+   curl -s "http://localhost:7878/v1/reservations/$RESERVATION_ID" \
+     -H "X-Cycles-API-Key: $API_KEY" | jq '{status, committed, error}'
    ```
+   `COMMITTED` means the commit was recorded. `RESERVATION_EXPIRED` (HTTP 410) shows only that the hold expired, not that the fallback event was accepted, and not every SDK logs an accepted one. In that case, compare `spent` for the affected scope from `GET /v1/balances` with your provider usage records.
 
 Do not create a second reconciliation event with a fresh key while a journal record is pending: if the original ambiguous request succeeded, that can double-record spend. Manual reconciliation is appropriate only after proving that no durable record or successful same-key settlement exists.
 

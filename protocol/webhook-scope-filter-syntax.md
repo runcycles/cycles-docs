@@ -90,23 +90,24 @@ Under spec semantics — and the runtime matcher — a `*` anywhere other than t
 
 The examples below use the spec `/*` form — correct for runtime-emitted events on every version, and for both planes on cycles-server-admin 0.1.25.49+ / cycles-server 0.1.25.47+. (On admin 0.1.25.48 and earlier, admin-plane events will not match these filters; see the callout above.)
 
-### Subscribe to all events for one tenant
+### Subscribe to all tenant-accessible events for one tenant
+
+Use `tenant_id` instead of a `scope_filter`. A filter such as `tenant:acme-corp/*` leaves out events without a scope, including `tenant.*` events, and events on the tenant scope itself.
 
 A subscription must match on at least one selector, so at least one of `event_types` / `event_categories` must be non-empty — the server rejects the empty-both state with `400 INVALID_REQUEST` (governance revision v0.1.25.39; enforced since cycles-server-admin 0.1.25.50). The two arrays are additive (union) in delivery matching. Note the create/update asymmetry: `POST /v1/admin/webhooks` (and `/v1/webhooks`) requires a non-empty `event_types` specifically, while `PATCH` may clear `event_types` to empty as long as `event_categories` is non-empty — a **category-only** subscription is valid on update. To cover whole categories on create, pair a representative type with the category list. See [Category-based subscriptions](/how-to/managing-webhooks#category-based-subscriptions).
 
 ```bash
-curl -X POST http://localhost:7979/v1/admin/webhooks \
+curl -X POST "http://localhost:7979/v1/admin/webhooks?tenant_id=acme-corp" \
   -H "X-Admin-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "url": "https://ops.example.com/cycles-events",
     "event_types": ["budget.exhausted"],
-    "event_categories": ["budget", "reservation", "tenant"],
-    "scope_filter": "tenant:acme-corp/*"
+    "event_categories": ["budget", "reservation", "tenant"]
   }'
 ```
 
-This covers the **tenant-accessible** classes (`budget` / `reservation` / `tenant`) for one tenant. It omits the admin-only categories: `api_key.*`, `webhook.*`, and `system.*` events are **null-scoped**, so a `scope_filter` excludes them — you can't narrow those to one tenant with `scope_filter` (filter client-side on the envelope `tenant_id` instead; see [Tenant-accessible events](/protocol/webhook-event-delivery-protocol#tenant-accessible-events)). The one admin category that *is* scope-filterable is `policy.*` (it carries a real tenant-bounded scope) — add `policy` to `event_categories` if you also want this tenant's policy events. Note this is a `__system__`-owned subscription (admin key, no `tenant_id`); a **tenant-owned** subscription can't carry admin-only categories at all.
+This covers the **tenant-accessible** classes (`budget` / `reservation` / `tenant`) for one tenant. The subscription is owned by that tenant, so it can't carry the admin-only categories (`api_key`, `policy`, `webhook`, `system`). To receive those, create a separate `__system__`-owned subscription (admin key, no `tenant_id`). `api_key.*`, `webhook.*` and `system.*` events are **null-scoped**, so a `scope_filter` can't narrow them to one tenant; filter client-side on the envelope `tenant_id` instead (see [Tenant-accessible events](/protocol/webhook-event-delivery-protocol#tenant-accessible-events)). `policy.*` events carry a tenant-bounded scope, so a `scope_filter` works for them.
 
 ### Subscribe to one specific workspace
 
