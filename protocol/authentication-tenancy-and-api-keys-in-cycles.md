@@ -183,7 +183,7 @@ Matching works segment by segment on the canonical scope path:
 - `kind:value` matches a path segment exactly: `"workspace:eng"` matches `tenant:acme/workspace:eng/agent:bot1`.
 - `kind:*` matches any segment of that kind: `"agent:*"` matches any path with an agent segment.
 - Entries are alternatives: a path is permitted when **any** entry matches. `["workspace:eng", "agent:*"]` therefore permits every path with an agent segment, in any workspace.
-- Entries are compared exactly and case-sensitively. The runtime compares them with the lowercase canonical path, so there an uppercase entry matches nothing; use lowercase entries. A bare `*`, `null` or blank entry matches nothing.
+- Entries are compared exactly and case-sensitively. The runtime compares them with the lowercase canonical path, so there an uppercase entry matches nothing; use lowercase entries. A bare `*`, `null` or blank entry matches nothing. Before `cycles-server-admin` v0.1.25.61, the admin server let a bare `*` match policy scope patterns that end in `/*`, such as `tenant:acme/*`.
 
 On the runtime, a key with a scope filter:
 

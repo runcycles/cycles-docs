@@ -17,9 +17,9 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 |---|---|---|
 | Protocol spec (runtime) | v0.1.25 (document revision v0.1.25.19) | 2026-12-08 |
 | Governance spec (admin) | v0.1.25.48 | 2026-12-08 |
-| `cycles-server` (runtime) | v0.1.25.64 | 2026-12-09 |
-| `cycles-server-admin` | v0.1.25.60 | 2026-12-09 |
-| `cycles-server-events` | v0.1.25.34 | 2026-12-09 |
+| `cycles-server` (runtime) | v0.1.25.65 | 2026-12-28 |
+| `cycles-server-admin` | v0.1.25.61 | 2026-12-28 |
+| `cycles-server-events` | v0.1.25.35 | 2026-12-28 |
 | `cycles-dashboard` | v0.1.25.91 | 2026-12-09 |
 
 **Client SDKs and plugins.** The language clients and plugin integrations are versioned independently from the protocol / server / dashboard tracks — they track the client API surface rather than the wire spec. Current releases:
@@ -60,6 +60,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Runtime server (`cycles-server`)
 
+- **v0.1.25.65** (2026-12-28) — **SECURITY:** updates Spring Boot to 4.0.11 and Tomcat to 11.0.30, which fix CVE-2026-59414 and CVE-2026-118028. The server does not use the affected features. No API or configuration change. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.65)
 - **v0.1.25.64** (2026-12-09) — **SECURITY: API key `scope_filter` is enforced on runtime endpoints** (runtime spec 0.1.25.17; built as 0.1.25.63, first published in this release). A scoped key can only reserve, decide, post events, and read or settle reservations inside its filter; other requests return `403 FORBIDDEN`, and list and balance reads omit out-of-filter rows. **BEHAVIOR CHANGE:** requests that omit `overage_policy` now follow the `commit_overage_policy` of the deepest budget in the request's unit that sets one, then the tenant default, then `ALLOW_IF_AVAILABLE` (runtime spec 0.1.25.19); numeric policy values return `400`. Review key filters and budget policies before upgrading. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.64)
 - **v0.1.25.62** (2026-11-28) — Concurrent requests using the same API key share one BCrypt verification when the cached result expires. Each request still checks the current key and tenant records. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.62)
 - **v0.1.25.61** (2026-11-27) — Runtime event routing accepts webhook subscriptions that store encrypted custom headers. Upgrade every runtime producer to this release, and every events worker to 0.1.25.26, before starting admin 0.1.25.56. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.61)
@@ -104,6 +105,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Admin server (`cycles-server-admin`)
 
+- **v0.1.25.61** (2026-12-28) — **SECURITY: a bare `*` in an API key's `scope_filter` matches nothing**, as governance spec 0.1.25.46 defines. It previously matched policy scope patterns that end in `/*`, so such a key could create, update and list policies like `tenant:acme/*` in its own tenant. **SECURITY:** `scope_filter` 403 responses no longer name the refused scope, which could reveal another tenant's policy pattern to a filtered key that knew the policy ID. **BEHAVIOR CHANGE:** keys that relied on a bare `*` now get `403` on some policy, budget and balance requests; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). Also updates Spring Boot to 4.0.11 and Tomcat to 11.0.30. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.61)
 - **v0.1.25.60** (2026-12-09) — API key `scope_filter` checks on budget create, list, lookup and fund, and on balance queries, compare entries with the lowercase scope path, as the runtime does. An entry with uppercase letters now matches no budget scope. `scope_prefix` on budget and balance lists and on the budget bulk-action filter is lowercased, and matches the scope itself and its descendants only: `tenant:acme/workspace:eng` no longer matches `tenant:acme/workspace:engineering`, and a partial segment matches nothing. For substring lookups use `search` on `GET /v1/admin/budgets` or the bulk-action filter; `GET /v1/balances` has no `search`. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.60)
 - **v0.1.25.59** (2026-12-09) — No longer logs a Jedis RESP3 auto-negotiation warning on every Redis connection; the wire protocol stays RESP2. The full-stack production Compose file pins runtime 0.1.25.64 and events 0.1.25.34. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.59)
 - **v0.1.25.58** (2026-12-02) — `allowed_url_patterns` compares bracketed IPv6 literals in canonical form, matching `cycles-server-events`: a pattern for `[2001:0db8::1]` now accepts `[2001:db8::1]` instead of rejecting it at save time. An IPv4-mapped literal compares as its IPv4 address, and a literal the events worker would reject, such as one with a zone ID or a zero-padded IPv4 octet, matches nothing. Contract tests pin governance spec 0.1.25.45 and pass its shared matching vectors. Ships with `cycles-server-events` 0.1.25.33. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.58)
@@ -157,6 +159,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Events service (`cycles-server-events`)
 
+- **v0.1.25.35** (2026-12-28) — **SECURITY:** updates Spring Boot to 4.0.11 and Tomcat to 11.0.30, which fixes CVE-2026-118028. The worker does not use the affected feature. No configuration, webhook format or Redis change. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.35)
 - **v0.1.25.34** (2026-12-09) — No longer logs a Jedis RESP3 auto-negotiation warning on every Redis connection attempt, which flooded the log while Redis was unreachable. The wire protocol stays RESP2. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.34)
 - **v0.1.25.33** (2026-12-02) — **Fixes a webhook dispatch stall.** After a pre-send deferral, for example while a signing secret was not yet readable, a tenant's next delivery could miss its wakeup, and every delivery queued behind it on the same subscriptions stayed `PENDING`. Each upgraded worker now readmits that delivery itself, but older workers can still strand a head until the last one exits. Upgrading does not wake heads an earlier version already stranded: run `tools/repair/readmit-stranded-tenant-head.lua` once per affected `dispatch:ordering:tenant:{tenant}` list. A delivery returning to admission while it holds its ordering position is now admitted ahead of new ingress when it already has a subscription order entry and no other copy of it is queued or being admitted, so a burst of new events no longer delays it. A rolling upgrade from 0.1.25.32 keeps first-send order across the mixed fleet. If your Redis ACL restricts commands per key, check before rollout that the worker can run `HEXISTS` on `dispatch:send:members` and `ZSCORE` on `dispatch:recovery:staged`. Images are now published for `linux/amd64` and `linux/arm64`. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.33)
 - **v0.1.25.32** (2026-12-01) — On Redis 7 and later, the worker checks permission for every planned terminal write before applying the first, so recovery can finish once access is restored without another POST. A delivery retargeted after its response names the subscription that answered and restores its history entry. An outbox task stored as the wrong Redis type is dead-lettered to `dispatcher:event-outbox:failed` once it exhausts its retries, recording its key and type with an empty payload; the original value is deleted. Equivalent IPv6 allowlist literals match, and a host `*` matches IPv6 literals as in admin. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.32)
@@ -377,9 +380,9 @@ The default `commit_overage_policy` changed from **`REJECT`** to **`ALLOW_IF_AVA
 | `@runcycles/mcp-server` | 0.6.1 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | `@runcycles/openclaw-budget-guard` | 0.9.0 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | Cycles Budget Guard for Claude Code | 0.2.1 | v0.1.23+, v0.1.24+, v0.1.25+; companion MCP server 0.6.1 |
-| Cycles Server (runtime) | v0.1.25.64 | Protocol v0.1.25 (runtime revision v0.1.25.19) plus CyclesEvidence v0.2.2 signer-authority layer |
-| Cycles Admin Server | v0.1.25.60 | Governance spec v0.1.25.48 |
-| Cycles Events Service | v0.1.25.34 | Shared Redis dispatch queue from producers, per-tenant send queues, and CyclesEvidence signing queue |
+| Cycles Server (runtime) | v0.1.25.65 | Protocol v0.1.25 (runtime revision v0.1.25.19) plus CyclesEvidence v0.2.2 signer-authority layer |
+| Cycles Admin Server | v0.1.25.61 | Governance spec v0.1.25.48 |
+| Cycles Events Service | v0.1.25.35 | Shared Redis dispatch queue from producers, per-tenant send queues, and CyclesEvidence signing queue |
 | Cycles Dashboard | v0.1.25.91 | Bundles admin v0.1.25.60, runtime v0.1.25.64 and events v0.1.25.34 |
 
 The four language-client versions in the compatibility table are backward-compatible with server v0.1.23. Integration packages can require a newer client or server feature; follow each package's release notes. New v0.1.24 features (budget patch, policy patch, capped `ALLOW_IF_AVAILABLE` commits) require server v0.1.24+. New v0.1.25 features (event emission, webhook delivery, events service, `policy_id` / `deny_detail` on `reservation.denied`) require server v0.1.25.
@@ -397,6 +400,7 @@ The four language-client versions in the compatibility table are backward-compat
 | Rust `with_cycles` returns `Error::SettlementFailed` for a commit that fails after the closure ran, instead of the commit error (such as `BudgetExceeded`) | `runcycles` (Rust) 0.5.0 |
 | Pre-run `cycles_budget_guardrail` finishes before the agent's first model call by default (OpenAI Agents) | `runcycles-openai-agents` 0.4.0 (earlier releases: set `run_in_parallel = False` on the guardrail) |
 | Function-tool denials raise `BudgetExceededError` from `hooks.run()` / `stream_events()` instead of `UserError` (OpenAI Agents) | `runcycles-openai-agents` 0.5.0 |
+| Bare `*` in an API key `scope_filter` matches nothing on the admin server | `cycles-server-admin` v0.1.25.61 |
 | Admin `scope_filter` compared with the lowercase scope path; `scope_prefix` matches the scope and its descendants only | `cycles-server-admin` v0.1.25.60 |
 | Live 409 denials throw `CyclesBudgetDeniedException` in Spring AI | `cycles-spring-ai-starter` 0.4.1 |
 | Server-authoritative `remaining_ttl_ms` heartbeat scheduling | `cycles-server` v0.1.25.59 (runtime spec revision v0.1.25.16); Python 0.5.2, TypeScript 0.4.2, Rust 0.3.2, or Spring Boot starter 0.3.2 |

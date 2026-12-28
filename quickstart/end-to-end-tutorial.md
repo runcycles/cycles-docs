@@ -78,7 +78,7 @@ services:
       timeout: 3s
       retries: 5
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.60
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.61
     ports: ["7979:7979"]
     environment:
       REDIS_HOST: redis
@@ -90,7 +90,7 @@ services:
     depends_on:
       redis: { condition: service_healthy }
   cycles-server:
-    image: ghcr.io/runcycles/cycles-server:0.1.25.64
+    image: ghcr.io/runcycles/cycles-server:0.1.25.65
     ports: ["7878:7878"]
     environment:
       REDIS_HOST: redis
