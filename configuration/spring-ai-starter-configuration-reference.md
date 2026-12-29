@@ -5,7 +5,7 @@ description: "Configure Cycles Spring AI chat and tool gates, token estimates, f
 
 # Spring AI Starter Configuration Reference
 
-This page is the complete configuration reference for `io.runcycles:cycles-spring-ai-starter` 0.4.2. The authoritative implementation is [`CyclesSpringAiProperties`](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/cycles-spring-ai-starter/src/main/java/io/runcycles/client/java/springai/autoconfigure/CyclesSpringAiProperties.java).
+This page is the complete configuration reference for `io.runcycles:cycles-spring-ai-starter` 0.4.3. The authoritative implementation is [`CyclesSpringAiProperties`](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/cycles-spring-ai-starter/src/main/java/io/runcycles/client/java/springai/autoconfigure/CyclesSpringAiProperties.java).
 
 The integration uses two property namespaces:
 
@@ -56,7 +56,7 @@ Wrapping the same call with both the Spring AI advisor and `@Cycles` creates two
 | `cycles.spring-ai.output-cost-per-token` | Long | `0` | Cost per completion token in `estimate-unit`. Must be non-negative. Used for actual-cost commits when the provider returns token breakdowns. |
 | `cycles.spring-ai.estimate-from-prompt` | Boolean | `false` | Derives the reservation from estimated prompt tokens when at least one token rate is positive. Falls back to `default-estimate` when derivation is unavailable or returns zero. |
 | `cycles.spring-ai.token-estimator-encoding` | String | unset | Selects a jtokkit BPE encoding when jtokkit is present. Supported names: `cl100k_base`, `o200k_base`, `p50k_base`, `p50k_edit`, and `r50k_base`. |
-| `cycles.spring-ai.emit-reservation-id-on-trace` | Boolean | `true` | Adds `cycles.reservation_id` as a high-cardinality trace value when the Cycles observation convention is explicitly attached. |
+| `cycles.spring-ai.emit-reservation-id-on-trace` | Boolean | `true` | Adds `cycles.reservation_id` as a high-cardinality trace value while the Cycles observation convention is in use, which is the default. |
 
 Spring Boot relaxed binding also accepts uppercase environment-variable forms, for example:
 
@@ -75,7 +75,7 @@ The advisor chooses the committed amount in this order:
 2. With either token rate configured, it commits `promptTokens × inputRate + completionTokens × outputRate`.
 3. Otherwise, it commits `default-estimate`.
 
-If both prompt and completion token counts are missing, the advisor commits the estimate instead of treating missing usage as zero. If only one breakdown is present, it charges the available side and treats the missing side as zero.
+If step 2 applies but both prompt and completion token counts are missing, the advisor commits `default-estimate` instead of treating missing usage as zero. It can't recognize a provider module that reports missing usage as zeros; that commits zero. If only one breakdown is present, it charges the available side and treats the missing side as zero.
 
 ### USD microcents example
 
@@ -158,27 +158,29 @@ Release failures are logged and left for reservation TTL recovery. `fail-open` i
 
 The default `PropertiesSubjectResolver` uses the underlying `cycles.tenant`, `cycles.workspace`, `cycles.app`, `cycles.workflow`, `cycles.agent`, and `cycles.toolset` values.
 
-For multi-tenant applications, provide a `SubjectResolver` bean:
+To attribute calls to your customers, provide a `SubjectResolver` bean. The Cycles server rejects a request whose tenant differs from the API key's tenant with `403 FORBIDDEN`, and the auto-configured client uses one key, so keep `tenant` at that key's tenant and put the customer in `workspace`. If each customer is its own Cycles tenant, every call needs that tenant's key; see [Multi-tenant SaaS with Cycles](/how-to/multi-tenant-saas-with-cycles).
 
 ```java
 @Bean
 SubjectResolver authenticatedSubjectResolver(CyclesProperties defaults) {
     return request -> {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String tenant = auth != null && auth.isAuthenticated()
-                ? auth.getName()
-                : defaults.getTenant();
+        String customer = auth != null && auth.isAuthenticated()
+                ? customerIdOf(auth)
+                : defaults.getWorkspace();
 
         return Subject.builder()
-                .tenant(tenant)
-                .workspace(defaults.getWorkspace())
+                .tenant(defaults.getTenant())
+                .workspace(customer)
                 .app(defaults.getApp())
                 .build();
     };
 }
 ```
 
-The resolver receives the current `ChatClientRequest` for chat calls. Tool-gating calls pass `null`, because Spring AI tool callbacks do not carry that request; custom resolvers must handle that path.
+`customerIdOf` stands for your own lookup from the login to a stable customer ID. Don't use the login name itself: users of one customer would get separate workspaces, and the server rejects characters such as `@`.
+
+The resolver runs on the thread that makes the call or subscribes to the stream, so the security context must be available there. It receives the current `ChatClientRequest` for chat calls. Tool-gating calls pass `null`, because Spring AI tool callbacks do not carry that request; custom resolvers must handle that path.
 
 ## Custom token estimator
 
@@ -223,16 +225,21 @@ If the tool internally calls an auto-configured `ChatClient`, that nested model 
 - `cycles.action_kind`
 - `cycles.action_name`
 
-It also adds `cycles.reservation_id` as a high-cardinality value by default. The convention is registered as a bean but is not attached automatically:
+By default it also adds `cycles.reservation_id` as a high-cardinality value when the call holds a reservation.
+
+The tenant, workspace and app tags come from the `cycles.*` properties, not from a custom `SubjectResolver`. If you route subjects per call, use the reservation ID to find the subject that was charged.
+
+The convention replaces Spring AI's own high-cardinality values (advisor names, conversation ID and tool names), so those do not appear while it is in use. This is also true with `emit-reservation-id-on-trace=false`.
+
+The starter registers the convention as a bean, and Spring AI attaches it to the auto-configured `ChatClient.Builder`. An application with an `ObservationRegistry` therefore has these tags on its chat traces, including the tenant and the reservation ID, without any extra code. For a `ChatClient` you build yourself, pass the bean to the `ChatClient.builder(...)` overload that takes an observation convention.
+
+To leave all Cycles tags off, provide your own primary convention:
 
 ```java
 @Bean
-ChatClient governedChatClient(
-        ChatClient.Builder builder,
-        CyclesChatClientObservationConvention cyclesConvention) {
-    return builder
-            .observationConvention(cyclesConvention)
-            .build();
+@Primary
+ChatClientObservationConvention chatClientObservationConvention() {
+    return new DefaultChatClientObservationConvention();
 }
 ```
 
