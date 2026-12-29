@@ -44,11 +44,11 @@ The simplest path for Spring AI apps — add the dependency, configure a few `cy
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-spring-ai-starter</artifactId>
-    <version>0.4.3</version>
+    <version>0.4.4</version>
 </dependency>
 ```
 ```groovy [Gradle]
-implementation 'io.runcycles:cycles-spring-ai-starter:0.4.3'
+implementation 'io.runcycles:cycles-spring-ai-starter:0.4.4'
 ```
 :::
 
@@ -123,7 +123,7 @@ The starter checks these in order. If it reaches the rates and both token breakd
 
 ✅ **Tool-level gating via `CyclesToolGate`** — auto-configured factory bean. Wrap any Spring AI `ToolCallback` with `cyclesToolGate.wrap(myTool)` to gate per-tool invocations through Cycles. Tool reservations report distinct action labels (`tool.call` / `spring-ai-tool:<tool-name>` by default — configurable) so they're separable from chat reservations in audit history. Opt-in: Spring AI doesn't provide a hook to auto-decorate every registered tool.
 
-✅ **`CyclesChatClientObservationConvention`** — extends Spring AI's `DefaultChatClientObservationConvention` and appends low-cardinality Cycles attribution tags to every chat-client trace: `cycles.tenant`, `cycles.workspace`, `cycles.app`, `cycles.action_kind`, `cycles.action_name`. **New in 0.3.0:** also emits `cycles.reservation_id` as a high-cardinality `KeyValue` for trace ↔ reservation correlation in your tracing backend. The tenant, workspace and app tags are the configured defaults, not the output of a custom `SubjectResolver`. Spring AI attaches the bean to the auto-configured `ChatClient.Builder`, so the tags appear without extra code; [Trace correlation](/configuration/spring-ai-starter-configuration-reference#trace-correlation) shows how to turn them off. Disable only the high-cardinality tag with `cycles.spring-ai.emit-reservation-id-on-trace=false` if your tracing backend charges by unique tag-value combinations.
+✅ **`CyclesChatClientObservationConvention`** — extends Spring AI's `DefaultChatClientObservationConvention` and appends low-cardinality Cycles attribution tags to every chat-client trace: `cycles.tenant`, `cycles.workspace`, `cycles.app`, `cycles.action_kind`, `cycles.action_name`. **New in 0.3.0:** also emits `cycles.reservation_id` as a high-cardinality `KeyValue` for trace ↔ reservation correlation in your tracing backend. The tenant, workspace and app tags are the configured defaults, not the output of a custom `SubjectResolver`. Spring AI attaches the bean to the auto-configured `ChatClient.Builder`, so the tags appear without extra code; [Trace correlation](/configuration/spring-ai-starter-configuration-reference#trace-correlation) shows how to turn them off. Disable only the reservation ID with `cycles.spring-ai.emit-reservation-id-on-trace=false`. If your tracing backend charges by unique tag values, also filter Spring AI's own values, such as the conversation ID, with a Micrometer `ObservationFilter`.
 
 #### New extension points in v0.3.0
 
@@ -144,7 +144,7 @@ public SubjectResolver customerSubjectResolver(CyclesProperties defaults) {
 }
 ```
 
-`customerIdOf` stands for your own lookup from the login to a stable customer ID. Don't use the login name itself: users of one customer would get separate workspaces, and the server rejects characters such as `@`.
+`customerIdOf` stands for your own lookup from the login to a stable customer ID. Don't use the login name itself: users of one customer would get separate workspaces, and the server rejects characters such as `@`. Spring Security reports an anonymous request as authenticated, so the lookup has to handle that case too.
 
 The resolver runs on the thread that makes the call or subscribes to the stream, so the security context must be available there.
 

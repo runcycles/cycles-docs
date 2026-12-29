@@ -5,7 +5,7 @@ description: "Configure Cycles Spring AI chat and tool gates, token estimates, f
 
 # Spring AI Starter Configuration Reference
 
-This page is the complete configuration reference for `io.runcycles:cycles-spring-ai-starter` 0.4.3. The authoritative implementation is [`CyclesSpringAiProperties`](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/cycles-spring-ai-starter/src/main/java/io/runcycles/client/java/springai/autoconfigure/CyclesSpringAiProperties.java).
+This page is the complete configuration reference for `io.runcycles:cycles-spring-ai-starter` 0.4.4. The authoritative implementation is [`CyclesSpringAiProperties`](https://github.com/runcycles/cycles-spring-ai-starter/blob/main/cycles-spring-ai-starter/src/main/java/io/runcycles/client/java/springai/autoconfigure/CyclesSpringAiProperties.java).
 
 The integration uses two property namespaces:
 
@@ -178,7 +178,7 @@ SubjectResolver authenticatedSubjectResolver(CyclesProperties defaults) {
 }
 ```
 
-`customerIdOf` stands for your own lookup from the login to a stable customer ID. Don't use the login name itself: users of one customer would get separate workspaces, and the server rejects characters such as `@`.
+`customerIdOf` stands for your own lookup from the login to a stable customer ID. Don't use the login name itself: users of one customer would get separate workspaces, and the server rejects characters such as `@`. Spring Security reports an anonymous request as authenticated, so the lookup has to handle that case too.
 
 The resolver runs on the thread that makes the call or subscribes to the stream, so the security context must be available there. It receives the current `ChatClientRequest` for chat calls. Tool-gating calls pass `null`, because Spring AI tool callbacks do not carry that request; custom resolvers must handle that path.
 
@@ -229,7 +229,7 @@ By default it also adds `cycles.reservation_id` as a high-cardinality value when
 
 The tenant, workspace and app tags come from the `cycles.*` properties, not from a custom `SubjectResolver`. If you route subjects per call, use the reservation ID to find the subject that was charged.
 
-The convention replaces Spring AI's own high-cardinality values (advisor names, conversation ID and tool names), so those do not appear while it is in use. This is also true with `emit-reservation-id-on-trace=false`.
+Spring AI's own high-cardinality values (advisor names, conversation ID and tool names) stay on the trace whenever Spring AI supplies them. From 0.3.0 to 0.4.3, the convention replaced them, even with `emit-reservation-id-on-trace=false`, so they appear again after an upgrade from those versions. If your tracing backend charges by unique tag values, or conversation IDs must not appear there, filter them with a Micrometer `ObservationFilter`.
 
 The starter registers the convention as a bean, and Spring AI attaches it to the auto-configured `ChatClient.Builder`. An application with an `ObservationRegistry` therefore has these tags on its chat traces, including the tenant and the reservation ID, without any extra code. For a `ChatClient` you build yourself, pass the bean to the `ChatClient.builder(...)` overload that takes an observation convention.
 

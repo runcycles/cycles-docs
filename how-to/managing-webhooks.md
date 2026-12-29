@@ -378,6 +378,8 @@ Tenants manage their own webhooks via `/v1/webhooks` using `X-Cycles-API-Key`. T
 
 A tenant-owned subscription is restricted to **tenant-accessible** event classes — `budget.*`, `reservation.*`, `tenant.*` — for both `event_types` and `event_categories`; admin-only classes (`api_key.*`, `policy.*`, `webhook.*`, `system.*`) are rejected with `400 INVALID_REQUEST` (governance WEBHOOK SUBSCRIPTION INVARIANT 2). The same rule binds a tenant-owned row created via the admin plane (`POST /v1/admin/webhooks?tenant_id=X`) or admin-on-behalf-of — it is a property of the owning tenant, not the caller. To monitor a specific tenant's admin-only events, create a `__system__`-owned subscription (no `tenant_id`) and filter client-side on the envelope `tenant_id` — see [Tenant-accessible events](/protocol/webhook-event-delivery-protocol#tenant-accessible-events).
 
+With an API key that has a `scope_filter`, add a subscription `scope_filter` that stays within it; from `cycles-server-admin` 0.1.25.63 the server returns `403` otherwise. See [Webhooks and scope-filtered keys](#webhooks-and-scope-filtered-keys).
+
 ```bash
 # Create (restricted to budget.*, reservation.*, tenant.* events)
 curl -X POST http://localhost:7979/v1/webhooks \
@@ -420,6 +422,26 @@ curl "http://localhost:7979/v1/events?event_type=budget.exhausted" \
 ```
 
 **Required permissions:** `webhooks:write` (create/update/delete/test), `webhooks:read` (list/get delivery history), `events:read` (query events). These are not included in default key permissions — they must be explicitly requested at key creation. See [API Key Permissions](/how-to/api-key-management-in-cycles#available-permissions-27-total) for the full list.
+
+### Webhooks and scope-filtered keys
+
+From `cycles-server-admin` 0.1.25.63, an API key with a [`scope_filter`](/protocol/authentication-tenancy-and-api-keys-in-cycles#scope-filter) can create and use only a subscription whose own `scope_filter` stays within the key's filter. For a key with `["workspace:eng"]` in tenant `acme`:
+
+| Subscription `scope_filter` | Result | Why |
+|---|---|---|
+| `tenant:acme/workspace:eng` | Allowed | Matches that scope only |
+| `tenant:acme/workspace:eng/*` | Allowed | Matches only scopes below `workspace:eng` |
+| `tenant:acme/workspace:eng*` | `403` | Also matches `workspace:engineering` |
+| `tenant:acme/*` | `403` | Matches other workspaces |
+| Not set, blank or `*` | `403` | Not limited to any scope |
+
+- Create, get, update, delete, test and list deliveries return `403 FORBIDDEN` for a subscription that is not allowed, and the subscription list leaves it out. An update needs both the stored subscription and the result to be allowed.
+- To receive events on a workspace and below it, create two subscriptions: one with the exact scope and one ending in `/*`.
+- `tenant.*` events have no scope, so a subscription with a `scope_filter` never receives them. A subscription for them must have no `scope_filter`. Create it with a tenant key that has no `scope_filter` either, or with the admin key through `/v1/admin/webhooks?tenant_id=acme`.
+
+::: warning Existing subscriptions keep delivering
+The rule applies to API requests, not to deliveries. Subscriptions created before the upgrade still deliver everything they match, whichever key created them. If a tenant uses filtered keys, list its subscriptions with the admin key (`GET /v1/admin/webhooks?tenant_id=acme`), check the ones with a missing or wide `scope_filter`, and narrow or delete those that reach too far. Narrowing does not affect deliveries that are already queued or recorded, so to hand a wider subscription over to a filtered key, create a new one.
+:::
 
 ## Webhook URL Security
 

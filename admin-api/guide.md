@@ -413,6 +413,8 @@ curl -X PUT http://localhost:7979/v1/admin/config/webhook-security \
 
 **Tenant self-service** (using `X-Cycles-API-Key` with `webhooks:write` permission):
 
+With an API key that has a `scope_filter`, add a subscription `scope_filter` that stays within it; from `cycles-server-admin` 0.1.25.63 the server returns `403` otherwise. See [Webhooks and scope-filtered keys](/how-to/managing-webhooks#webhooks-and-scope-filtered-keys).
+
 ```bash
 curl -X POST http://localhost:7979/v1/webhooks \
   -H "X-Cycles-API-Key: $TENANT_KEY" \

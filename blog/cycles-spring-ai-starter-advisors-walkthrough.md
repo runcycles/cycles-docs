@@ -24,12 +24,13 @@ This post walks through how `cycles-spring-ai-starter` 0.3.1, current at publica
 <!-- more -->
 
 ::: info Update — 2026-12-29
-Use 0.4.3 or later. This post describes 0.3.1. Two behaviours have changed since then, and two parts of the post were wrong.
+Use 0.4.4 or later. This post describes 0.3.1. Three behaviours have changed since then, and two parts of the post were wrong.
 
 Changed:
 
 - **Denials.** Since 0.4.1, a live budget denial (HTTP 409) throws `CyclesBudgetDeniedException`. Earlier versions threw `IllegalStateException`, or ran the call without a reservation when `cycles.spring-ai.fail-open=true`.
 - **Commit failures.** Since 0.4.0, network errors, 5xx, 429, 401, 403 and expired reservations are queued for recovery, and the call or stream completes normally. Most other 4xx rejections still reach the caller when `fail-open=false`, after the starter releases the reservation.
+- **Spring AI's own trace values.** Since 0.4.4, advisor names, conversation ID and tool names stay on chat traces. Versions 0.3.0 to 0.4.3 dropped them.
 
 Corrected:
 
@@ -131,14 +132,15 @@ public SubjectResolver customerSubjectResolver(CyclesProperties defaults) {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         return Subject.builder()
                 .tenant(defaults.getTenant())
-                .workspace(auth != null ? customerIdOf(auth) : defaults.getWorkspace())
+                .workspace(auth != null && auth.isAuthenticated()
+                        ? customerIdOf(auth) : defaults.getWorkspace())
                 .app(defaults.getApp())
                 .build();
     };
 }
 ```
 
-`customerIdOf` stands for your own lookup from the login to a stable customer ID. Don't use the login name itself: users of one customer would get separate workspaces, and the server rejects characters such as `@`.
+`customerIdOf` stands for your own lookup from the login to a stable customer ID. Don't use the login name itself: users of one customer would get separate workspaces, and the server rejects characters such as `@`. Spring Security reports an anonymous request as authenticated, so the lookup has to handle that case too.
 
 The advisor calls the resolver for each call. The resolver runs on the thread that makes the call or subscribes to the stream, so the security context must be available there. The default `PropertiesSubjectResolver` is registered via `@ConditionalOnMissingBean`, so the auto-configured default backs off when you register your own bean. The same resolver fires on both chat advisors. One caveat the starter is explicit about: on the tool-gating path the `request` parameter is `null` (the tool callback doesn't carry a `ChatClientRequest`), so implementations should fall back to a default when `request == null`.
 
@@ -206,11 +208,11 @@ One honest limitation: tool callbacks don't expose token usage to the gate, so t
 
 ## Trace correlation: reservation IDs on chat-client observations
 
-Spring AI emits Micrometer observations on every `ChatClient` call. The starter ships `CyclesChatClientObservationConvention`, which extends Spring AI's default convention and appends low-cardinality Cycles attribution tags — `cycles.tenant`, `cycles.workspace`, `cycles.app`, `cycles.action_kind`, `cycles.action_name` — on every chat-client observation. v0.3.0 added one more: `cycles.reservation_id`, as a high-cardinality `KeyValue` on each observation.
+Spring AI emits Micrometer observations on every `ChatClient` call. The starter ships `CyclesChatClientObservationConvention`, which extends Spring AI's default convention and appends low-cardinality Cycles attribution tags — `cycles.tenant`, `cycles.workspace`, `cycles.app`, `cycles.action_kind`, `cycles.action_name` — on every chat-client observation. v0.3.0 added one more: `cycles.reservation_id`, as a high-cardinality `KeyValue` on the observation of each call that holds a reservation.
 
 That single tag is what closes the [trace ↔ reservation](/blog/w3c-trace-context-ai-agent-debugging) correlation loop. The trace tells you what your agent did and how long it took. The Cycles reservation log tells you what it cost and which scope booked it. With `cycles.reservation_id` on the span, you can pivot from a slow trace to the matching reservation, or from an over-budget tenant's reservations to the traces that produced them.
 
-The starter registers the convention as a bean, and Spring AI attaches it to the auto-configured `ChatClient.Builder`. If the application has an `ObservationRegistry`, the tags are on its chat traces without extra code. Check that you want them there, because everyone who can read the traces can see them. The tenant, workspace and app tags are the configured defaults, even with a custom `SubjectResolver`; the reservation ID leads to the subject that was charged. The convention also leaves out Spring AI's own high-cardinality values: advisor names, conversation ID and tool names. To leave the Cycles tags off, provide your own primary convention:
+The starter registers the convention as a bean, and Spring AI attaches it to the auto-configured `ChatClient.Builder`. If the application has an `ObservationRegistry`, the tags are on its chat traces without extra code. Check that you want them there, because everyone who can read the traces can see them. The tenant, workspace and app tags are the configured defaults, even with a custom `SubjectResolver`; the reservation ID leads to the subject that was charged. From 0.3.0 to 0.4.3, the convention also dropped Spring AI's own high-cardinality values: advisor names, conversation ID and tool names. 0.4.4 keeps them. To leave the Cycles tags off, provide your own primary convention:
 
 ```java
 @Bean
@@ -220,7 +222,7 @@ ChatClientObservationConvention chatClientObservationConvention() {
 }
 ```
 
-If your tracing backend bills by unique tag-value combinations, set `cycles.spring-ai.emit-reservation-id-on-trace=false` to keep the low-cardinality tags but drop the per-call reservation id.
+If your tracing backend bills by unique tag-value combinations, set `cycles.spring-ai.emit-reservation-id-on-trace=false` to keep the low-cardinality tags but drop the per-call reservation id. Since 0.4.4, this does not remove Spring AI's own values, such as the conversation ID; filter those with a Micrometer `ObservationFilter`.
 
 ## What you get, end to end
 

@@ -28,7 +28,7 @@ A subscription defines which events to deliver and where:
 - **url** — HTTPS endpoint to receive HTTP POST requests
 - **event_types** — specific events to receive (e.g., `["budget.exhausted", "reservation.denied"]`)
 - **event_categories** — receive all events in a category (additive with event_types)
-- **scope_filter** — optional scope-path filter; only events whose scope matches are delivered (see [Webhook Scope Filter Syntax](/protocol/webhook-scope-filter-syntax))
+- **scope_filter** — optional scope-path filter; only events whose scope matches are delivered (see [Webhook Scope Filter Syntax](/protocol/webhook-scope-filter-syntax)). A tenant API key that has its own `scope_filter` must set it (see [Webhooks and scope-filtered keys](/how-to/managing-webhooks#webhooks-and-scope-filtered-keys))
 - **signing_secret** — HMAC-SHA256 key for payload verification
 
 ### Delivery Semantics
