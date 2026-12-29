@@ -52,7 +52,7 @@ services:
       timeout: 3s
       retries: 5
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.62
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.63
     ports: ["7979:7979"]
     environment:
       REDIS_HOST: redis
@@ -224,7 +224,7 @@ services:
       retries: 5
 
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.62
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.63
     ports:
       - "7979:7979"
     environment:
@@ -289,7 +289,7 @@ docker compose up -d
 ```
 
 ::: tip Version pinning
-The examples above pin the current compatible images: admin `0.1.25.62`, server `0.1.25.65`, and events `0.1.25.35`. Check the [current version matrix](/changelog#current-versions) before deploying. Admin, runtime, and events ship on independent release cadences, but some releases must be upgraded together; check the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix) before changing one pin.
+The examples above pin the current compatible images: admin `0.1.25.63`, server `0.1.25.65`, and events `0.1.25.35`. Check the [current version matrix](/changelog#current-versions) before deploying. Admin, runtime, and events ship on independent release cadences, but some releases must be upgraded together; check the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix) before changing one pin.
 :::
 
 Verify all services are healthy:

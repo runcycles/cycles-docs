@@ -942,6 +942,8 @@ Tenants can manage their own webhooks (restricted to `budget.*`, `reservation.*`
 
 If the API key lacks these permissions, the server returns `403 INSUFFICIENT_PERMISSIONS`.
 
+With an API key that has a `scope_filter`, add a subscription `scope_filter` that stays within it; from `cycles-server-admin` 0.1.25.63 the server returns `403` otherwise. See [Webhooks and scope-filtered keys](/how-to/managing-webhooks#webhooks-and-scope-filtered-keys).
+
 ```bash
 # Tenant creates their own webhook using their API key
 curl -X POST http://localhost:7979/v1/webhooks \
