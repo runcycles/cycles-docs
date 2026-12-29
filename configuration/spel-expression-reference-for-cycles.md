@@ -23,9 +23,11 @@ The `@Cycles` annotation accepts SpEL expressions in four places:
 A subject attribute whose first non-whitespace character is `#` is evaluated as SpEL against the method invocation; any other value is treated as a literal:
 
 ```java
-@Cycles(value = "1000", tenant = "#tenantId")
-public String handle(String tenantId, String prompt) { ... }
+@Cycles(value = "1000", workspace = "#customerId")
+public String handle(String customerId, String prompt) { ... }
 ```
+
+The resolved `tenant` must be the tenant of the client's API key; the server rejects any other with `403 FORBIDDEN`. To separate customers under one key, resolve `workspace`.
 
 Subject fields are evaluated before the guarded method runs, so `#result` is deliberately **not** available. Method parameters, `#args`, and `#target` are.
 

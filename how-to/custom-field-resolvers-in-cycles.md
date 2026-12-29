@@ -33,7 +33,7 @@ For each Subject field (tenant, workspace, app, workflow, agent, toolset), the s
 This means a resolver is the fallback. It is only called when the annotation and configuration do not provide a value.
 
 ::: tip Value already in a method argument?
-Since 0.2.1, subject fields on `@Cycles` accept SpEL directly — `@Cycles(value = "1000", tenant = "#tenantId")` pulls the tenant from a method argument without a resolver bean. Resolvers are for values that come from outside the method signature (security context, database, thread-local state).
+Since 0.2.1, subject fields on `@Cycles` accept SpEL directly — `@Cycles(value = "1000", workspace = "#customerId")` pulls the workspace from a method argument without a resolver bean. Resolvers are for values that come from outside the method signature (security context, database, thread-local state).
 :::
 
 ## Creating a resolver

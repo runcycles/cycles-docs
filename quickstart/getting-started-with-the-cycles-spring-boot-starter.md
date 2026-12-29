@@ -349,7 +349,7 @@ public String handleTicketStaging(String text) { ... }
 
 The second method targets the **staging** budget scope instead of production. All other fields (`tenant`, `app`) still come from config. Budget scopes are independent — each has its own allocated budget.
 
-Since 0.2.1, subject fields also accept SpEL: a value whose first non-whitespace character is `#` is evaluated against the method invocation, so `tenant = "#tenantId"` resolves the tenant from a method argument. Literal values are passed through unchanged.
+Since 0.2.1, subject fields also accept SpEL: a value whose first non-whitespace character is `#` is evaluated against the method invocation, so `workspace = "#customerId"` resolves the workspace from a method argument. Literal values are passed through unchanged.
 
 ### Action identity
 

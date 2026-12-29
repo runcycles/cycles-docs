@@ -10,7 +10,7 @@ featured: false
 head:
   - - meta
     - name: keywords
-      content: "Spring AI budget control, Spring AI advisor, ChatClient budget enforcement, CyclesBudgetCallAdvisor, CyclesBudgetStreamAdvisor, Spring AI multi-tenant agents, jtokkit Spring AI, Spring AI tool gating, SubjectResolver Spring AI, Cycles Spring AI starter"
+      content: "Spring AI budget control, Spring AI advisor, ChatClient budget enforcement, CyclesBudgetAdvisor, CyclesBudgetStreamAdvisor, Spring AI multi-tenant agents, jtokkit Spring AI, Spring AI tool gating, SubjectResolver Spring AI, Cycles Spring AI starter"
 ---
 
 # Pre-Call Budget Reservation as a Spring AI Advisor
@@ -23,6 +23,22 @@ This post walks through how `cycles-spring-ai-starter` 0.3.1, current at publica
 
 <!-- more -->
 
+::: info Update — 2026-12-29
+Use 0.4.3 or later. This post describes 0.3.1. Two behaviours have changed since then, and two parts of the post were wrong.
+
+Changed:
+
+- **Denials.** Since 0.4.1, a live budget denial (HTTP 409) throws `CyclesBudgetDeniedException`. Earlier versions threw `IllegalStateException`, or ran the call without a reservation when `cycles.spring-ai.fail-open=true`.
+- **Commit failures.** Since 0.4.0, network errors, 5xx, 429, 401, 403 and expired reservations are queued for recovery, and the call or stream completes normally. Most other 4xx rejections still reach the caller when `fail-open=false`, after the starter releases the reservation.
+
+Corrected:
+
+- **Traces.** This post used to say that you had to attach the Cycles tags yourself, with a builder method that Spring AI does not have. They are on by default; see the [trace section](#trace-correlation-reservation-ids-on-chat-client-observations).
+- **Customer routing.** The `SubjectResolver` example used to set the tenant per user, which the server rejects unless the API key belongs to that tenant. It now sets the workspace.
+
+For current setup, see the [integration guide](/how-to/integrating-cycles-with-spring-ai) and the [configuration reference](/configuration/spring-ai-starter-configuration-reference).
+:::
+
 ## Why an advisor, not an annotation
 
 Spring AI's `ChatClient` already runs every prompt through an ordered chain of `CallAdvisor` (non-streaming) and `StreamAdvisor` (streaming) participants. Each advisor sees the `ChatClientRequest`, can short-circuit, can mutate, or can delegate to `chain.nextCall(request)` / `chain.nextStream(request)`. That chain is where Spring AI itself implements logging, memory, and tool resolution.
@@ -33,7 +49,7 @@ There is one wiring detail that matters in Spring AI 1.0+: simply exposing a `Ca
 
 ## The non-streaming advisor: reserve, call, commit, release
 
-The whole `CyclesBudgetCallAdvisor` lifecycle is three wire calls (reserve, commit *or* release) and one delegation:
+The whole `CyclesBudgetAdvisor` lifecycle is two wire calls (reserve, then commit *or* release) around one delegation:
 
 | Step | Cycles wire call | Spring AI hook |
 |---|---|---|
@@ -42,9 +58,15 @@ The whole `CyclesBudgetCallAdvisor` lifecycle is three wire calls (reserve, comm
 | Commit on success | `POST /v1/reservations/{id}/commit` with actual | After `nextCall` returns |
 | Release on error | `POST /v1/reservations/{id}/release` | Catch block, re-throw original |
 
-The flow that matters is what "actual" means on commit. v0.2.0 made this real: when the response carries `ChatResponse.Usage` and either `input-cost-per-token` / `output-cost-per-token` are configured, or `estimate-unit=TOKENS`, the advisor commits the token-derived cost rather than the pre-call estimate. When `Usage` is `null`, or non-null but with `null` breakdown fields the provider didn't populate, the advisor falls back to committing the estimate as actual — under-billing with a zero commit when the provider is silent would be worse than admitting we are estimating. Literal zero breakdowns are different: those commit zero, because a real "no work done" response should not be inflated to the estimate.
+The flow that matters is what "actual" means on commit. v0.2.0 made this real, in this order:
 
-The denial path is the more interesting one. When the Cycles server returns DENY, the advisor throws `CyclesBudgetDeniedException` and `chain.nextCall` is never called. The LLM call never happens, the provider is never hit, and the agent's caller gets a typed exception that says *why* (insufficient budget, over cap, scope expired). That is the property an annotation-on-a-method can't give you cleanly when the call is several layers down the framework.
+1. With `estimate-unit=TOKENS` and a total in `ChatResponse.Usage`, the advisor commits that total.
+2. Otherwise, with `input-cost-per-token` or `output-cost-per-token` configured, it commits the cost of the reported prompt and completion tokens.
+3. In every other case, including the default configuration and usage with neither count, it commits `default-estimate`. When the provider is silent, under-billing with a zero commit would be worse than admitting we are estimating.
+
+In the first two cases, literal zeros commit zero, because a real "no work done" response should not be inflated to the estimate. A provider module that reports missing usage as zeros commits zero too.
+
+The denial path is the more interesting one. When a budget denies the call, the advisor throws `CyclesBudgetDeniedException` (since 0.4.1; see the update above) and `chain.nextCall` is never called. The LLM call never happens, the provider is never hit, and the agent's caller gets a typed exception that says *why* (for example `BUDGET_EXCEEDED`, `BUDGET_FROZEN` or `DEBT_OUTSTANDING`). That is the property an annotation-on-a-method can't give you cleanly when the call is several layers down the framework.
 
 ```java
 @Service
@@ -56,7 +78,7 @@ public class OrderAgent {
     }
 
     public String summarize(String order) {
-        // CyclesBudgetCallAdvisor reserves before this hits the provider.
+        // CyclesBudgetAdvisor reserves before this hits the provider.
         // On denial, throws — the provider call never happens.
         return chatClient.prompt()
                 .user("Summarize: " + order)
@@ -92,31 +114,35 @@ Flux.defer(() -> {
 
 `Flux.defer` is the per-subscription gate: nothing reserves until something subscribes, and a resubscribe produces a fresh reservation. The commit step composed via `concatWith` runs after the upstream emits `onComplete` but *before* the subscriber sees the terminal signal — that is the fail-closed property. If the commit fails, the subscriber gets `onError` instead of `onComplete`, matching the non-streaming advisor's contract on the caller-facing signal. The commit failure does *not* fire the upstream `doOnError` handler — that handler is attached before the commit `Mono` is concatenated, so it observes only upstream errors. Commit-failure cleanup therefore relies on server-side reservation TTL expiry rather than an explicit `release` call. The tradeoff is deliberate: the subscriber sees the failure correctly, the reservation is left to expire, and the alternative — wiring an extra `doOnError` *after* `concatWith` to release on commit failure — would couple the release path to a signal the production advisor has chosen not to handle. If `chain.nextStream` itself throws during assembly after the reservation succeeded, the advisor releases and re-throws.
 
-Reservation failures (denial, transport) surface as `onError` to the subscriber rather than synchronous throws. That is the reactive-idiomatic shape; callers handle it with `.onErrorResume(...)` like any other reactive failure.
+That is the 0.3.1 behaviour. Since 0.4.0, most commit failures are queued for recovery and the stream completes normally; only a genuine 4xx rejection with `fail-open=false` still surfaces as `onError`, and the starter releases that reservation explicitly.
 
-## SubjectResolver: routing the tenant per request
+Denials surface as `onError` to the subscriber rather than synchronous throws. So do other reservation failures, unless `fail-open=true` lets the stream run without a reservation. That is the reactive-idiomatic shape; callers handle it with `.onErrorResume(...)` like any other reactive failure.
 
-v0.2.0 read the Cycles `Subject` ([tenant](/glossary#tenant)/workspace/app) from properties on every reservation. Every chat call from a given application got the same subject. For a single-tenant deployment that's fine; for a multi-tenant SaaS agent it is the wrong default — every tenant's spend would attribute to the same scope.
+## SubjectResolver: routing the subject per request
+
+v0.2.0 read the Cycles `Subject` ([tenant](/glossary#tenant)/workspace/app) from properties on every reservation. Every chat call from a given application got the same subject. For an internal tool that's fine; for a SaaS agent it is the wrong default — every customer's spend would attribute to the same scope.
 
 v0.3.0 added `SubjectResolver`, a functional interface invoked per request:
 
 ```java
 @Bean
-public SubjectResolver tenantAwareSubjectResolver(CyclesProperties defaults) {
+public SubjectResolver customerSubjectResolver(CyclesProperties defaults) {
     return request -> {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         return Subject.builder()
-                .tenant(auth != null ? auth.getName() : defaults.getTenant())
-                .workspace(defaults.getWorkspace())
+                .tenant(defaults.getTenant())
+                .workspace(auth != null ? customerIdOf(auth) : defaults.getWorkspace())
                 .app(defaults.getApp())
                 .build();
     };
 }
 ```
 
-The advisor calls the resolver for each call. The default `PropertiesSubjectResolver` is registered via `@ConditionalOnMissingBean`, so registering your own bean is the only thing you need to do — the auto-configured default backs off. The same resolver fires on both chat advisors. One caveat the starter is explicit about: on the tool-gating path the `request` parameter is `null` (the tool callback doesn't carry a `ChatClientRequest`), so implementations should fall back to a default when `request == null`.
+`customerIdOf` stands for your own lookup from the login to a stable customer ID. Don't use the login name itself: users of one customer would get separate workspaces, and the server rejects characters such as `@`.
 
-This is the [per-tenant isolation](/blog/multi-tenant-ai-cost-control-per-tenant-budgets-quotas-isolation) story expressed at the Spring AI layer. Each call's reservation books against the calling tenant's scope, and tenant boundaries in the Cycles server enforce the rest.
+The advisor calls the resolver for each call. The resolver runs on the thread that makes the call or subscribes to the stream, so the security context must be available there. The default `PropertiesSubjectResolver` is registered via `@ConditionalOnMissingBean`, so the auto-configured default backs off when you register your own bean. The same resolver fires on both chat advisors. One caveat the starter is explicit about: on the tool-gating path the `request` parameter is `null` (the tool callback doesn't carry a `ChatClientRequest`), so implementations should fall back to a default when `request == null`.
+
+Each call's reservation books against the calling customer's workspace, so a budget on that workspace limits that customer. The tenant stays fixed for a reason: the server rejects a subject whose tenant differs from the API key's tenant, and the auto-configured client uses one key. For [per-tenant isolation](/blog/multi-tenant-ai-cost-control-per-tenant-budgets-quotas-isolation), where each customer is its own Cycles tenant, every call needs that tenant's key; the [multi-tenant SaaS guide](/how-to/multi-tenant-saas-with-cycles) shows that setup in Python and TypeScript.
 
 ## PromptTokenEstimator: real BPE, not chars/4
 
@@ -176,7 +202,7 @@ class ToolWiring {
 
 `CyclesToolGate.wrap(...)` returns a `CyclesToolCallback` that runs the reserve-commit lifecycle around the wrapped tool's `call`. Tool reservations report `tool.call` as `action.kind` and `spring-ai-tool:<tool-name>` as `action.name`—distinct from chat's `llm.chat` / `spring-ai-chat`, so they're separable in audit history. A platform operator looking at a tenant's reservation log can answer "how much of this tenant's spend was tool calls vs. chat" without parsing free text.
 
-One honest limitation: tool callbacks don't expose token usage to the gate, so the current commit uses `default-estimate` as actual. For tools whose cost is fixed-price or close enough to be approximated with one number, that is fine. For tools that wrap a variable-cost downstream API, the commit is a placeholder and the per-call accuracy needs to come from elsewhere (a dedicated metering call, or a future starter extension point). If a tool internally calls an LLM via the auto-configured `ChatClient`, that call goes through the chat advisor and the LLM cost lands on the right scope through a different path — but only via the auto-configured `ChatClient`. Tools that bypass it (raw provider SDKs, hand-built `ChatClient.Builder` instances that omit the starter's `ChatClientCustomizer`) get neither the tool-gate commit nor the chat-advisor reservation, and their LLM cost is invisible to Cycles.
+One honest limitation: tool callbacks don't expose token usage to the gate, so the current commit uses `default-estimate` as actual. For tools whose cost is fixed-price or close enough to be approximated with one number, that is fine. For tools that wrap a variable-cost downstream API, the commit is a placeholder and the per-call accuracy needs to come from elsewhere (a dedicated metering call, or a future starter extension point). If a tool internally calls an LLM via the auto-configured `ChatClient`, that call goes through the chat advisor and the LLM cost lands on the right scope through a different path — but only via the auto-configured `ChatClient`. Tools that bypass it (raw provider SDKs, hand-built `ChatClient.Builder` instances that omit the starter's `ChatClientCustomizer`) skip the chat-advisor reservation. Cycles then sees only the tool gate's `default-estimate`, or nothing if the tool isn't wrapped, and not the real LLM cost.
 
 ## Trace correlation: reservation IDs on chat-client observations
 
@@ -184,18 +210,13 @@ Spring AI emits Micrometer observations on every `ChatClient` call. The starter 
 
 That single tag is what closes the [trace ↔ reservation](/blog/w3c-trace-context-ai-agent-debugging) correlation loop. The trace tells you what your agent did and how long it took. The Cycles reservation log tells you what it cost and which scope booked it. With `cycles.reservation_id` on the span, you can pivot from a slow trace to the matching reservation, or from an over-budget tenant's reservations to the traces that produced them.
 
-The convention is auto-configured as a bean but **not** auto-attached. Applying an observation convention has cross-cutting trace-visibility implications, and the starter treats that as a deliberate user choice:
+The starter registers the convention as a bean, and Spring AI attaches it to the auto-configured `ChatClient.Builder`. If the application has an `ObservationRegistry`, the tags are on its chat traces without extra code. Check that you want them there, because everyone who can read the traces can see them. The tenant, workspace and app tags are the configured defaults, even with a custom `SubjectResolver`; the reservation ID leads to the subject that was charged. The convention also leaves out Spring AI's own high-cardinality values: advisor names, conversation ID and tool names. To leave the Cycles tags off, provide your own primary convention:
 
 ```java
-@Service
-class TracedAgent {
-    private final ChatClient chatClient;
-
-    TracedAgent(ChatClient.Builder builder, CyclesChatClientObservationConvention cyclesConvention) {
-        this.chatClient = builder
-                .observationConvention(cyclesConvention)
-                .build();
-    }
+@Bean
+@Primary
+ChatClientObservationConvention chatClientObservationConvention() {
+    return new DefaultChatClientObservationConvention();
 }
 ```
 
@@ -203,9 +224,9 @@ If your tracing backend bills by unique tag-value combinations, set `cycles.spri
 
 ## What you get, end to end
 
-Connecting the pieces: a `ChatClient` autowired from the Spring-AI-configured builder gets the call and stream advisors automatically. Per-request `Subject` routing comes from a `SubjectResolver` bean. Pre-call estimates come from jtokkit (or your own estimator). Tool calls are gated when you wrap the `ToolCallback`. Reservation IDs appear on chat-client observations once the `CyclesChatClientObservationConvention` is applied and `emit-reservation-id-on-trace` is left enabled.
+Connecting the pieces: a `ChatClient` autowired from the Spring-AI-configured builder gets the call and stream advisors automatically. Per-request `Subject` routing comes from a `SubjectResolver` bean. Pre-call estimates are a fixed `default-estimate` unless you turn on prompt-based sizing, with `chars / 4`, jtokkit or your own estimator. Tool calls are gated when you wrap the `ToolCallback`. Reservation IDs appear on the observations of calls that hold a reservation, unless you turn off `emit-reservation-id-on-trace` or replace the Cycles convention.
 
-Chat call sites need no code changes — building from the auto-configured `ChatClient.Builder` is enough. Tool gating and trace-convention attachment are deliberate opt-ins that touch the wiring layer but not the call sites themselves. The same pattern the [scalerX integration](/blog/how-scalerx-wired-cycles-into-a-java-agent-runtime) applied to raw OpenAI calls in plain Spring Boot, now sitting one layer higher in the Spring AI advisor chain — at the framework's own advisor extension point.
+Chat call sites need no code changes — building from the auto-configured `ChatClient.Builder` is enough. Tool gating is a deliberate opt-in that touches the wiring layer but not the call sites themselves. The same pattern the [scalerX integration](/blog/how-scalerx-wired-cycles-into-a-java-agent-runtime) applied to raw OpenAI calls in plain Spring Boot, now sitting one layer higher in the Spring AI advisor chain — at the framework's own advisor extension point.
 
 For the broader picture of where this fits — why pre-execution authority differs from observability layers, and why [governance lives at the runtime](/blog/what-is-runtime-authority-for-ai-agents) rather than the framework — the runtime-authority pillar covers it.
 
