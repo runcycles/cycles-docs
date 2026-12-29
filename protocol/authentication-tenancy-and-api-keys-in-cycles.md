@@ -192,7 +192,9 @@ On the runtime, a key with a scope filter:
 - gets `403 FORBIDDEN` otherwise, before any lifecycle error (an expired out-of-filter reservation returns `403`, not `409` or `410`) and before an idempotent replay is returned;
 - sees only matching rows from `GET /v1/reservations` and `GET /v1/balances`. Rows are filtered before paging, so a page can be shorter than `limit`.
 
-The check applies to the leaf scope; a permitted subject's reservation still debits its ancestor budgets. Requests made with the admin key on behalf of a tenant are not restricted, and the rule cannot be disabled by configuration.
+On the admin server, from `cycles-server-admin` v0.1.25.62, a key with a scope filter and `events:read` sees only matching events from `GET /v1/events`. Events without a scope, including all `tenant.*` events, match no entry and are left out. Tenant webhook subscriptions do not apply the key's filter: a filtered key with `webhooks:write` can still subscribe to its whole tenant's events, so grant that permission only to keys that may see them.
+
+On the runtime, the check applies to the leaf scope; a permitted subject's reservation still debits its ancestor budgets. Requests made with the admin key on behalf of a tenant are not restricted, and the rule cannot be disabled by configuration.
 
 When the scope filter is empty or not set, the key has unrestricted access within its tenant.
 

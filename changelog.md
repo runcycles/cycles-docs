@@ -16,9 +16,9 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 | Component | Version | Release date |
 |---|---|---|
 | Protocol spec (runtime) | v0.1.25 (document revision v0.1.25.19) | 2026-12-08 |
-| Governance spec (admin) | v0.1.25.48 | 2026-12-08 |
+| Governance spec (admin) | v0.1.25.49 | 2026-12-28 |
 | `cycles-server` (runtime) | v0.1.25.65 | 2026-12-28 |
-| `cycles-server-admin` | v0.1.25.61 | 2026-12-28 |
+| `cycles-server-admin` | v0.1.25.62 | 2026-12-28 |
 | `cycles-server-events` | v0.1.25.35 | 2026-12-28 |
 | `cycles-dashboard` | v0.1.25.91 | 2026-12-09 |
 
@@ -29,7 +29,7 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 | `cycles-client-typescript` | 0.4.4 | 2026-12-09 | Node 20+ (native fetch) — the expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE`, so an inherited `REJECT` cannot drop recovered spend | [CHANGELOG](https://github.com/runcycles/cycles-client-typescript/blob/main/CHANGELOG.md) |
 | `cycles-client-rust` | 0.5.0 | 2026-12-10 | Rust 1.88+ MSRV — 0.5.0 (breaking): when the `with_cycles` closure ran and the commit then fails, `with_cycles` returns `Error::SettlementFailed` wrapping the commit error (`settlement_error()`), so a `BudgetExceeded` from `with_cycles` always means a denied reservation; code that matched commit errors from `with_cycles`, or matches every `Error` variant, must handle the new variant. 0.4.0 (breaking) adds a `code` field to `Error::BudgetExceeded`, so a 409 `OVERDRAFT_LIMIT_EXCEEDED` or `DEBT_OUTSTANDING` keeps its code (`error_code()`, `is_overdraft_limit_exceeded()`, `is_debt_outstanding()`) instead of reporting `BUDGET_EXCEEDED`; code that builds the variant or lists its fields without `..` must add `code`. It also logs a `WARN` for a `DENY` with a `reason_code` the spec doesn't list. From 0.3.5 journal replay logs an `ERROR` for each settlement it discards after a terminal rejection; from 0.3.4 the expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE`; from 0.3.3, `with_cycles` falls back to the client's subject fields (`.tenant(...)`, `CYCLES_TENANT`) for any field the call leaves unset | [CHANGELOG](https://github.com/runcycles/cycles-client-rust/blob/main/CHANGELOG.md) |
 | `cycles-client-python` | 0.5.4 | 2026-12-09 | Python 3.10+ (httpx, Pydantic v2) — the expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE`, so an inherited `REJECT` cannot drop recovered spend | [CHANGELOG](https://github.com/runcycles/cycles-client-python/blob/main/CHANGELOG.md) |
-| `cycles-spring-boot-starter` | 0.3.4 | 2026-12-09 | Spring Boot 3.5+, Java 21 — the expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE`; an error response whose body cannot be read keeps its HTTP status instead of becoming a transport error | [CHANGELOG](https://github.com/runcycles/cycles-spring-boot-starter/blob/main/CHANGELOG.md) |
+| `cycles-spring-boot-starter` | 0.3.5 | 2026-12-28 | Spring Boot 3.3 to 4.2, Java 21+ — 0.3.5 starts in Spring Boot 4 applications without another library supplying Jackson 2. Since 0.3.4, the expired-commit fallback event sends `overage_policy: ALLOW_IF_AVAILABLE`; an error response whose body cannot be read keeps its HTTP status instead of becoming a transport error | [CHANGELOG](https://github.com/runcycles/cycles-spring-boot-starter/blob/main/CHANGELOG.md) |
 | `cycles-mcp-server` | 0.6.1 | 2026-07-27 | Node 20+, MCP protocol, Claude Desktop `.mcpb` | [CHANGELOG](https://github.com/runcycles/cycles-mcp-server/blob/main/CHANGELOG.md) |
 | `cycles-openai-agents` | 0.5.0 | 2026-12-10 | OpenAI Agents SDK `>=0.8.0,<1.0.0` (Python) — 0.5.0 (breaking) raises `BudgetExceededError` for a denied function tool from `hooks.run()` and `hooks.run_streamed()`'s `stream_events()`, instead of the SDK's `UserError` wrapping it; code that caught `UserError` and checked `__cause__` should catch `BudgetExceededError`. 0.4.0 makes `cycles_budget_guardrail` blocking by default (`run_in_parallel=False`), so a pre-run `DENY` arrives before the first model call; pass `run_in_parallel=True` for the old parallel behavior. Raises the `openai-agents` floor to 0.8.0; the earlier `>=0.1.0` floor did not install a working combination. | [CHANGELOG](https://github.com/runcycles/cycles-openai-agents/blob/main/CHANGELOG.md) |
 | `cycles-openclaw-budget-guard` | 0.9.0 | 2026-07-27 | OpenClaw plugin (Node) | [CHANGELOG](https://github.com/runcycles/cycles-openclaw-budget-guard/blob/main/CHANGELOG.md) |
@@ -105,6 +105,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Admin server (`cycles-server-admin`)
 
+- **v0.1.25.62** (2026-12-28) — **SECURITY: `GET /v1/events` applies the API key's `scope_filter`**, as governance spec 0.1.25.49 defines. A filtered key with `events:read` could previously read every budget, reservation and tenant event of its tenant. **BEHAVIOR CHANGE:** such a key no longer sees events outside its filter or events without a scope, including all `tenant.*` events; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). Tenant webhook subscriptions still do not apply the key's filter. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.62)
 - **v0.1.25.61** (2026-12-28) — **SECURITY: a bare `*` in an API key's `scope_filter` matches nothing**, as governance spec 0.1.25.46 defines. It previously matched policy scope patterns that end in `/*`, so such a key could create, update and list policies like `tenant:acme/*` in its own tenant. **SECURITY:** `scope_filter` 403 responses no longer name the refused scope, which could reveal another tenant's policy pattern to a filtered key that knew the policy ID. **BEHAVIOR CHANGE:** keys that relied on a bare `*` now get `403` on some policy, budget and balance requests; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). Also updates Spring Boot to 4.0.11 and Tomcat to 11.0.30. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.61)
 - **v0.1.25.60** (2026-12-09) — API key `scope_filter` checks on budget create, list, lookup and fund, and on balance queries, compare entries with the lowercase scope path, as the runtime does. An entry with uppercase letters now matches no budget scope. `scope_prefix` on budget and balance lists and on the budget bulk-action filter is lowercased, and matches the scope itself and its descendants only: `tenant:acme/workspace:eng` no longer matches `tenant:acme/workspace:engineering`, and a partial segment matches nothing. For substring lookups use `search` on `GET /v1/admin/budgets` or the bulk-action filter; `GET /v1/balances` has no `search`. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.60)
 - **v0.1.25.59** (2026-12-09) — No longer logs a Jedis RESP3 auto-negotiation warning on every Redis connection; the wire protocol stays RESP2. The full-stack production Compose file pins runtime 0.1.25.64 and events 0.1.25.34. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.59)
@@ -376,12 +377,12 @@ The default `commit_overage_policy` changed from **`REJECT`** to **`ALLOW_IF_AVA
 | `runcycles` (Python) | 0.5.4 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
 | `runcycles` (TypeScript) | 0.4.4 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
 | `runcycles` (Rust) | 0.5.0 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
-| `cycles-client-java-spring` | 0.3.4 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
+| `cycles-client-java-spring` | 0.3.5 | v0.1.23+, v0.1.24+, v0.1.25+; server-authoritative heartbeat on runtime 0.1.25.59+ |
 | `@runcycles/mcp-server` | 0.6.1 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | `@runcycles/openclaw-budget-guard` | 0.9.0 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | Cycles Budget Guard for Claude Code | 0.2.1 | v0.1.23+, v0.1.24+, v0.1.25+; companion MCP server 0.6.1 |
 | Cycles Server (runtime) | v0.1.25.65 | Protocol v0.1.25 (runtime revision v0.1.25.19) plus CyclesEvidence v0.2.2 signer-authority layer |
-| Cycles Admin Server | v0.1.25.61 | Governance spec v0.1.25.48 |
+| Cycles Admin Server | v0.1.25.62 | Governance spec v0.1.25.49 |
 | Cycles Events Service | v0.1.25.35 | Shared Redis dispatch queue from producers, per-tenant send queues, and CyclesEvidence signing queue |
 | Cycles Dashboard | v0.1.25.91 | Bundles admin v0.1.25.60, runtime v0.1.25.64 and events v0.1.25.34 |
 
@@ -400,6 +401,7 @@ The four language-client versions in the compatibility table are backward-compat
 | Rust `with_cycles` returns `Error::SettlementFailed` for a commit that fails after the closure ran, instead of the commit error (such as `BudgetExceeded`) | `runcycles` (Rust) 0.5.0 |
 | Pre-run `cycles_budget_guardrail` finishes before the agent's first model call by default (OpenAI Agents) | `runcycles-openai-agents` 0.4.0 (earlier releases: set `run_in_parallel = False` on the guardrail) |
 | Function-tool denials raise `BudgetExceededError` from `hooks.run()` / `stream_events()` instead of `UserError` (OpenAI Agents) | `runcycles-openai-agents` 0.5.0 |
+| API key `scope_filter` applied to `GET /v1/events` | `cycles-server-admin` v0.1.25.62 (governance spec v0.1.25.49) |
 | Bare `*` in an API key `scope_filter` matches nothing on the admin server | `cycles-server-admin` v0.1.25.61 |
 | Admin `scope_filter` compared with the lowercase scope path; `scope_prefix` matches the scope and its descendants only | `cycles-server-admin` v0.1.25.60 |
 | Live 409 denials throw `CyclesBudgetDeniedException` in Spring AI | `cycles-spring-ai-starter` 0.4.1 |

@@ -42,7 +42,7 @@ The spec lives at [cycles-protocol](https://github.com/runcycles/cycles-protocol
 
 ### Cycles Server
 
-The reference server implementation. It is a Spring Boot 3.5 application backed by Redis 7+.
+The reference server implementation. It is a Spring Boot 4.0 application backed by Redis 7+.
 
 **What it does:**
 
@@ -78,7 +78,7 @@ Six Lua scripts handle the core operations:
 
 ### Cycles Admin Server
 
-The management plane for Cycles. It runs as a separate Spring Boot 3.5 service on port 7979 and shares the same Redis instance as the Cycles Server.
+The management plane for Cycles. It runs as a separate Spring Boot 4.0 service on port 7979 and shares the same Redis instance as the Cycles Server.
 
 The optional [Cycles Admin Dashboard](/quickstart/deploying-the-cycles-dashboard) (Vue 3 SPA) sits in front of this server and exposes its operations as a web UI — useful for day-two ops without crafting curl commands.
 
@@ -166,7 +166,7 @@ See the [Admin API reference](/admin-api/) for the full API, or the [governance 
 
 ### Cycles Events Service
 
-The async webhook delivery and evidence signing service. It runs as a separate Spring Boot 3.5 service with an internal app port (7980) and management/actuator port (9980), and shares the same Redis instance.
+The async webhook delivery and evidence signing service. It runs as a separate Spring Boot 4.0 service with an internal app port (7980) and management/actuator port (9980), and shares the same Redis instance.
 
 **What it does:**
 
