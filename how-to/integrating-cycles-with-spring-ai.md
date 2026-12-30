@@ -44,11 +44,11 @@ The simplest path for Spring AI apps — add the dependency, configure a few `cy
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-spring-ai-starter</artifactId>
-    <version>0.4.4</version>
+    <version>0.4.5</version>
 </dependency>
 ```
 ```groovy [Gradle]
-implementation 'io.runcycles:cycles-spring-ai-starter:0.4.4'
+implementation 'io.runcycles:cycles-spring-ai-starter:0.4.5'
 ```
 :::
 
@@ -61,6 +61,8 @@ This transitively pulls in `cycles-client-java-spring` for the HTTP client to th
 | 4.1, 4.2 | 2.1 |
 
 On Spring Boot 4, use starter 0.4.3 or later. Versions 0.4.0 to 0.4.2 start there only if another library brings in Jackson 2.
+
+Starter 0.4.5 also brings the security fixes in Jackson 2.21.10. If your application takes its Jackson version from Spring Boot, [override it there](/quickstart/getting-started-with-the-cycles-spring-boot-starter#jackson-security-fixes).
 
 ### 2. Configure
 
@@ -191,13 +193,15 @@ Add the Cycles Spring Boot Starter to your project:
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-client-java-spring</artifactId>
-    <version>0.3.5</version>
+    <version>0.3.6</version>
 </dependency>
 ```
 ```groovy [Gradle]
-implementation 'io.runcycles:cycles-client-java-spring:0.3.5'
+implementation 'io.runcycles:cycles-client-java-spring:0.3.6'
 ```
 :::
+
+If your application takes its Jackson version from Spring Boot, [override it](/quickstart/getting-started-with-the-cycles-spring-boot-starter#jackson-security-fixes) to get the security fixes in Jackson 2.21.10.
 
 Configure the connection in `application.yml`:
 

@@ -216,15 +216,50 @@ Add the starter to your project:
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-client-java-spring</artifactId>
-    <version>0.3.5</version>
+    <version>0.3.6</version>
 </dependency>
 ```
 ```groovy [Gradle]
-implementation 'io.runcycles:cycles-client-java-spring:0.3.5'
+implementation 'io.runcycles:cycles-client-java-spring:0.3.6'
 ```
 :::
 
 Check [Maven Central](https://central.sonatype.com/artifact/io.runcycles/cycles-client-java-spring) for the latest version.
+
+### Jackson security fixes
+
+Starter 0.3.6 brings Jackson 2.21.10, which fixes [four security issues](https://github.com/runcycles/cycles-spring-boot-starter/blob/main/CHANGELOG.md#036---2026-12-29). Many applications take their Jackson version from Spring Boot instead, so upgrading the starter does not change it. Spring Boot 3.5.16, 4.0.11, 4.1.4 and 4.2.1 set versions without these fixes.
+
+On Spring Boot 4, override two versions: the starter uses Jackson 2 and Spring Boot uses Jackson 3. Jackson 3.1.10 has the same four fixes.
+
+**With `spring-boot-starter-parent` or the `io.spring.dependency-management` Gradle plugin,** add this to `pom.xml` or `build.gradle`:
+
+::: code-group
+```xml [Maven, Boot 4]
+<properties>
+    <jackson-2-bom.version>2.21.10</jackson-2-bom.version>
+    <jackson-bom.version>3.1.10</jackson-bom.version>
+</properties>
+```
+```xml [Maven, Boot 3]
+<properties>
+    <jackson-bom.version>2.21.10</jackson-bom.version>
+</properties>
+```
+```groovy [Gradle, Boot 4]
+ext['jackson-2-bom.version'] = '2.21.10'
+ext['jackson-bom.version'] = '3.1.10'
+```
+```groovy [Gradle, Boot 3]
+ext['jackson-bom.version'] = '2.21.10'
+```
+:::
+
+**With the `spring-boot-dependencies` BOM imported in Maven,** import `com.fasterxml.jackson:jackson-bom` 2.21.10 before it. On Spring Boot 4, also import `tools.jackson:jackson-bom` 3.1.10 before it.
+
+**With Gradle's `platform(...)`,** the starter's Jackson 2.21.10 applies without an override. On Spring Boot 4, add `implementation platform('tools.jackson:jackson-bom:3.1.10')` for Jackson 3.
+
+Remove each override once Spring Boot manages a Jackson release that includes these fixes.
 
 ## Configuration
 
