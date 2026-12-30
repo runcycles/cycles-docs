@@ -230,7 +230,7 @@ Check [Maven Central](https://central.sonatype.com/artifact/io.runcycles/cycles-
 
 Starter 0.3.6 brings Jackson 2.21.10, which fixes [four security issues](https://github.com/runcycles/cycles-spring-boot-starter/blob/main/CHANGELOG.md#036---2026-12-29). Many applications take their Jackson version from Spring Boot instead, so upgrading the starter does not change it. Spring Boot 3.5.16, 4.0.11, 4.1.4 and 4.2.1 set versions without these fixes.
 
-On Spring Boot 4, override two versions: the starter uses Jackson 2 and Spring Boot uses Jackson 3. Jackson 3.1.10 has the same four fixes.
+On Spring Boot 4, check both Jackson versions: the starter uses Jackson 2 and Spring Boot uses Jackson 3. Jackson 3.1.10 has the same four fixes.
 
 **With `spring-boot-starter-parent` or the `io.spring.dependency-management` Gradle plugin,** add this to `pom.xml` or `build.gradle`:
 
