@@ -112,7 +112,7 @@ Exposed since admin observability rollout (v0.1.25.9+). Metric names use the `cy
 
 ## Sample scrape config
 
-Since `cycles-server` 0.1.25.45, the runtime and admin `/actuator/prometheus` endpoints require the `X-Admin-API-Key` header (liveness/readiness probe paths stay public). Prometheus v3.0+ can send it via `http_headers`; on older versions, front the endpoint with a header-injecting proxy. The events service's management port has no auth filter — keep it internal-only.
+Since `cycles-server` 0.1.25.45, the runtime and admin `/actuator/prometheus` endpoints require the `X-Admin-API-Key` header (liveness/readiness probe paths stay public). Prometheus v3.0+ can send it via `http_headers`; on older versions, front the endpoint with a header-injecting proxy. Prometheus does not expand environment variables in header values, so put the key in a file that only Prometheus can read and mount it at the path below. The events service's management port has no auth filter — keep it internal-only.
 
 ```yaml
 scrape_configs:
@@ -120,22 +120,22 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     http_headers:
       X-Admin-API-Key:
-        secrets: ['${ADMIN_API_KEY}']
+        files: ['/etc/prometheus/cycles-admin-key']
     static_configs:
       - targets: ['cycles-server:7878']
 
   - job_name: cycles-events
     metrics_path: /actuator/prometheus   # no admin key needed — network-restrict instead
     static_configs:
-      - targets: ['cycles-server-events:9980']  # management port, NOT the app port (7980)
+      - targets: ['cycles-events:9980']  # management port, NOT the app port (7980)
 
   - job_name: cycles-admin
     metrics_path: /actuator/prometheus
     http_headers:
       X-Admin-API-Key:
-        secrets: ['${ADMIN_API_KEY}']
+        files: ['/etc/prometheus/cycles-admin-key']
     static_configs:
-      - targets: ['cycles-server-admin:7979']
+      - targets: ['cycles-admin:7979']
 ```
 
 ## Cardinality guidance

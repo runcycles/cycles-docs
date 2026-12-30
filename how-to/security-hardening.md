@@ -72,7 +72,7 @@ openssl rand -base64 32
 
 ### Redis TLS
 
-Only the Events Service can connect to Redis over TLS (`REDIS_TLS_ENABLED=true`). The Cycles Server (v0.1.25.62) and the Admin Server (v0.1.25.58) connect in plaintext. Do **not** disable the plaintext port with `port 0`: the Cycles Server and Admin Server could no longer reach Redis.
+Only the Events Service can connect to Redis over TLS (`REDIS_TLS_ENABLED=true`). The Cycles Server and the Admin Server connect in plaintext. Do **not** disable the plaintext port with `port 0`: the Cycles Server and Admin Server could no longer reach Redis.
 
 Keep Redis on a private network that only the three services can reach (see [Firewall rules](#firewall-rules)). Bind the plaintext port to a private interface; `port 6379` alone does not restrict which interfaces accept connections. If Events Service traffic crosses a network boundary, add a TLS port alongside the plaintext one:
 
@@ -236,6 +236,8 @@ Since Cycles Server `0.1.25.45`, operational endpoints — `/actuator/prometheus
 
 The Events Service exposes its actuator on a separate management port (9980), which is unauthenticated by design — the separate port is its isolation mechanism. Never publish port 9980 to the host or expose it beyond the internal network; isolate it at the network layer and scrape Prometheus from inside that boundary.
 
+Do not route `/actuator` through your public proxy or load balancer. Orchestrators and load balancers can probe the containers directly. The [nginx example](/how-to/production-operations-guide#tls-termination) shows how to block it. This matters most before runtime `0.1.25.66`, admin `0.1.25.64` and events `0.1.25.36`, where crafted JSON sent to a public probe could use excessive CPU (CVE-2026-142547).
+
 ## TLS for client-to-server communication
 
 Terminate TLS at the load balancer or reverse proxy. See the [Production Operations Guide](/how-to/production-operations-guide) for nginx configuration.
@@ -249,7 +251,7 @@ For service-to-service communication within a trusted network (e.g., Kubernetes 
 The Cycles Server Docker images run as a non-root user by default. Verify (the image's entrypoint launches the Java server, so `whoami` must be passed with `--entrypoint` — appending it as a command argument is ignored):
 
 ```bash
-docker run --rm --entrypoint whoami ghcr.io/runcycles/cycles-server:0.1.25.65
+docker run --rm --entrypoint whoami ghcr.io/runcycles/cycles-server:0.1.25.66
 ```
 
 ### Pin image versions
@@ -257,7 +259,7 @@ docker run --rm --entrypoint whoami ghcr.io/runcycles/cycles-server:0.1.25.65
 Use specific version tags, not `latest`:
 
 ```yaml
-image: ghcr.io/runcycles/cycles-server:0.1.25.65  # Pinned
+image: ghcr.io/runcycles/cycles-server:0.1.25.66  # Pinned
 # NOT: ghcr.io/runcycles/cycles-server:latest   # Unpinned
 ```
 
@@ -267,7 +269,7 @@ Mount the container filesystem as read-only:
 
 ```yaml
 cycles-server:
-  image: ghcr.io/runcycles/cycles-server:0.1.25.65
+  image: ghcr.io/runcycles/cycles-server:0.1.25.66
   read_only: true
   tmpfs:
     - /tmp

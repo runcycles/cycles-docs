@@ -23,11 +23,12 @@ In Docker Compose:
 
 ```yaml
 cycles-server:
-  image: ghcr.io/runcycles/cycles-server:0.1.25.65
+  image: ghcr.io/runcycles/cycles-server:0.1.25.66
   environment:
     REDIS_HOST: redis
     REDIS_PORT: 6379
     REDIS_PASSWORD: ${REDIS_PASSWORD}
+    ADMIN_API_KEY: ${ADMIN_API_KEY}  # required to read /actuator/prometheus
     MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
   ports:
     - "7878:7878"
@@ -38,7 +39,7 @@ cycles-server:
 Since `cycles-server` 0.1.25.45, `/actuator/prometheus` (and the aggregate `/actuator/health`) require the `X-Admin-API-Key` header on the runtime and admin servers; only `/actuator/health/liveness` and `/actuator/health/readiness` remain public. The events service's management port (9980) has no auth filter in the reference deployment — restrict it at the network layer.
 
 ```bash
-curl -s -H "X-Admin-API-Key: $ADMIN_KEY" http://localhost:7878/actuator/prometheus | head -20
+curl -s -H "X-Admin-API-Key: $ADMIN_API_KEY" http://localhost:7878/actuator/prometheus | head -20
 ```
 
 You should see Micrometer metrics in Prometheus exposition format:
@@ -54,7 +55,7 @@ http_server_requests_seconds_count{method="POST",uri="/v1/reservations",status="
 
 ### Step 3: Configure Prometheus scrape
 
-Add the Cycles Server as a target in your `prometheus.yml`. Because the runtime and admin scrape endpoints require `X-Admin-API-Key` (0.1.25.45+), the scrape config must send that header — Prometheus supports custom headers via `http_headers` (Prometheus v3.0+; on older versions, front the endpoint with a proxy that injects the header):
+Add the Cycles Server as a target in your `prometheus.yml`. Because the runtime and admin scrape endpoints require `X-Admin-API-Key` (0.1.25.45+), the scrape config must send that header — Prometheus supports custom headers via `http_headers` (Prometheus v3.0+; on older versions, front the endpoint with a proxy that injects the header). Prometheus does not expand environment variables in header values, so put the key in a file that only Prometheus can read and mount it at the path below.
 
 ```yaml
 scrape_configs:
@@ -63,7 +64,7 @@ scrape_configs:
     scrape_interval: 15s
     http_headers:
       X-Admin-API-Key:
-        secrets: ["${ADMIN_API_KEY}"]
+        files: ["/etc/prometheus/cycles-admin-key"]
     static_configs:
       - targets: ["cycles-server:7878"]
         labels:
@@ -75,7 +76,7 @@ scrape_configs:
     scrape_interval: 30s
     http_headers:
       X-Admin-API-Key:
-        secrets: ["${ADMIN_API_KEY}"]
+        files: ["/etc/prometheus/cycles-admin-key"]
     static_configs:
       - targets: ["cycles-admin:7979"]
         labels:

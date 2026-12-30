@@ -17,9 +17,9 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 |---|---|---|
 | Protocol spec (runtime) | v0.1.25 (document revision v0.1.25.19) | 2026-12-08 |
 | Governance spec (admin) | v0.1.25.50 | 2026-12-29 |
-| `cycles-server` (runtime) | v0.1.25.65 | 2026-12-28 |
-| `cycles-server-admin` | v0.1.25.63 | 2026-12-29 |
-| `cycles-server-events` | v0.1.25.35 | 2026-12-28 |
+| `cycles-server` (runtime) | v0.1.25.66 | 2026-12-30 |
+| `cycles-server-admin` | v0.1.25.64 | 2026-12-30 |
+| `cycles-server-events` | v0.1.25.36 | 2026-12-30 |
 | `cycles-dashboard` | v0.1.25.92 | 2026-12-29 |
 
 **Client SDKs and plugins.** The language clients and plugin integrations are versioned independently from the protocol / server / dashboard tracks — they track the client API surface rather than the wire spec. Current releases:
@@ -62,6 +62,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Runtime server (`cycles-server`)
 
+- **v0.1.25.66** (2026-12-30) — **SECURITY:** updates Jackson to 2.21.10 and 3.1.10, which fixes CVE-2026-142547: crafted JSON could use excessive CPU. No API key is needed, because the public health probes also parse a request body, so upgrade soon; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). No API or configuration change. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.66)
 - **v0.1.25.65** (2026-12-28) — **SECURITY:** updates Spring Boot to 4.0.11 and Tomcat to 11.0.30, which fix CVE-2026-59414 and CVE-2026-118028. The server does not use the affected features. No API or configuration change. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.65)
 - **v0.1.25.64** (2026-12-09) — **SECURITY: API key `scope_filter` is enforced on runtime endpoints** (runtime spec 0.1.25.17; built as 0.1.25.63, first published in this release). A scoped key can only reserve, decide, post events, and read or settle reservations inside its filter; other requests return `403 FORBIDDEN`, and list and balance reads omit out-of-filter rows. **BEHAVIOR CHANGE:** requests that omit `overage_policy` now follow the `commit_overage_policy` of the deepest budget in the request's unit that sets one, then the tenant default, then `ALLOW_IF_AVAILABLE` (runtime spec 0.1.25.19); numeric policy values return `400`. Review key filters and budget policies before upgrading. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.64)
 - **v0.1.25.62** (2026-11-28) — Concurrent requests using the same API key share one BCrypt verification when the cached result expires. Each request still checks the current key and tenant records. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.62)
@@ -107,6 +108,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Admin server (`cycles-server-admin`)
 
+- **v0.1.25.64** (2026-12-30) — **SECURITY:** updates Jackson to 2.21.10 and 3.1.10, which fixes CVE-2026-142547: crafted JSON could use excessive CPU. No API key is needed, because the public health probes also parse a request body, so upgrade soon; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). No API or configuration change. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.64)
 - **v0.1.25.63** (2026-12-29) — **SECURITY: tenant webhooks apply the API key's `scope_filter`**, as governance spec 0.1.25.50 defines. A filtered key with `webhooks:write` could previously subscribe to every budget, reservation and tenant event of its tenant. **BEHAVIOR CHANGE:** such a key now gets `403` for a subscription that reaches beyond its filter, including one without a `scope_filter`. Existing subscriptions keep delivering, so review them; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.63)
 - **v0.1.25.62** (2026-12-28) — **SECURITY: `GET /v1/events` applies the API key's `scope_filter`**, as governance spec 0.1.25.49 defines. A filtered key with `events:read` could previously read every budget, reservation and tenant event of its tenant. **BEHAVIOR CHANGE:** such a key no longer sees events outside its filter or events without a scope, including all `tenant.*` events; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). Tenant webhook subscriptions apply the key's filter from 0.1.25.63. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.62)
 - **v0.1.25.61** (2026-12-28) — **SECURITY: a bare `*` in an API key's `scope_filter` matches nothing**, as governance spec 0.1.25.46 defines. It previously matched policy scope patterns that end in `/*`, so such a key could create, update and list policies like `tenant:acme/*` in its own tenant. **SECURITY:** `scope_filter` 403 responses no longer name the refused scope, which could reveal another tenant's policy pattern to a filtered key that knew the policy ID. **BEHAVIOR CHANGE:** keys that relied on a bare `*` now get `403` on some policy, budget and balance requests; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). Also updates Spring Boot to 4.0.11 and Tomcat to 11.0.30. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.61)
@@ -163,6 +165,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Events service (`cycles-server-events`)
 
+- **v0.1.25.36** (2026-12-30) — **SECURITY:** updates Jackson to 2.21.10 and 3.1.10, which fixes CVE-2026-142547: crafted JSON could use excessive CPU. The unauthenticated management port (`9980`) is affected, so keep it private and upgrade soon. No configuration, webhook format or Redis change. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.36)
 - **v0.1.25.35** (2026-12-28) — **SECURITY:** updates Spring Boot to 4.0.11 and Tomcat to 11.0.30, which fixes CVE-2026-118028. The worker does not use the affected feature. No configuration, webhook format or Redis change. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.35)
 - **v0.1.25.34** (2026-12-09) — No longer logs a Jedis RESP3 auto-negotiation warning on every Redis connection attempt, which flooded the log while Redis was unreachable. The wire protocol stays RESP2. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.34)
 - **v0.1.25.33** (2026-12-02) — **Fixes a webhook dispatch stall.** After a pre-send deferral, for example while a signing secret was not yet readable, a tenant's next delivery could miss its wakeup, and every delivery queued behind it on the same subscriptions stayed `PENDING`. Each upgraded worker now readmits that delivery itself, but older workers can still strand a head until the last one exits. Upgrading does not wake heads an earlier version already stranded: run `tools/repair/readmit-stranded-tenant-head.lua` once per affected `dispatch:ordering:tenant:{tenant}` list. A delivery returning to admission while it holds its ordering position is now admitted ahead of new ingress when it already has a subscription order entry and no other copy of it is queued or being admitted, so a burst of new events no longer delays it. A rolling upgrade from 0.1.25.32 keeps first-send order across the mixed fleet. If your Redis ACL restricts commands per key, check before rollout that the worker can run `HEXISTS` on `dispatch:send:members` and `ZSCORE` on `dispatch:recovery:staged`. Images are now published for `linux/amd64` and `linux/arm64`. [Release notes](https://github.com/runcycles/cycles-server-events/releases/tag/v0.1.25.33)
@@ -385,9 +388,9 @@ The default `commit_overage_policy` changed from **`REJECT`** to **`ALLOW_IF_AVA
 | `@runcycles/mcp-server` | 0.6.1 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | `@runcycles/openclaw-budget-guard` | 0.9.0 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | Cycles Budget Guard for Claude Code | 0.2.1 | v0.1.23+, v0.1.24+, v0.1.25+; companion MCP server 0.6.1 |
-| Cycles Server (runtime) | v0.1.25.65 | Protocol v0.1.25 (runtime revision v0.1.25.19) plus CyclesEvidence v0.2.2 signer-authority layer |
-| Cycles Admin Server | v0.1.25.63 | Governance spec v0.1.25.50 |
-| Cycles Events Service | v0.1.25.35 | Shared Redis dispatch queue from producers, per-tenant send queues, and CyclesEvidence signing queue |
+| Cycles Server (runtime) | v0.1.25.66 | Protocol v0.1.25 (runtime revision v0.1.25.19) plus CyclesEvidence v0.2.2 signer-authority layer |
+| Cycles Admin Server | v0.1.25.64 | Governance spec v0.1.25.50 |
+| Cycles Events Service | v0.1.25.36 | Shared Redis dispatch queue from producers, per-tenant send queues, and CyclesEvidence signing queue |
 | Cycles Dashboard | v0.1.25.92 | Bundles admin v0.1.25.63, runtime v0.1.25.65 and events v0.1.25.35 |
 
 The four language-client versions in the compatibility table are backward-compatible with server v0.1.23. Integration packages can require a newer client or server feature; follow each package's release notes. New v0.1.24 features (budget patch, policy patch, capped `ALLOW_IF_AVAILABLE` commits) require server v0.1.24+. New v0.1.25 features (event emission, webhook delivery, events service, `policy_id` / `deny_detail` on `reservation.denied`) require server v0.1.25.
