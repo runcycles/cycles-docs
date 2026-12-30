@@ -556,9 +556,11 @@ Add the dependency:
 <dependency>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-client-java-spring</artifactId>
-    <version>0.3.5</version>
+    <version>0.3.6</version>
 </dependency>
 ```
+
+If your application takes its Jackson version from Spring Boot, [override it](/quickstart/getting-started-with-the-cycles-spring-boot-starter#jackson-security-fixes) to get the security fixes in Jackson 2.21.10.
 
 Configure your project's `application.yml`:
 
