@@ -123,7 +123,7 @@ services:
   # Its ADMIN_API_KEY must match cycles-admin's so admin-on-behalf-of calls
   # authenticate on both sides.
   cycles-server:
-    image: ghcr.io/runcycles/cycles-server:0.1.25.65
+    image: ghcr.io/runcycles/cycles-server:0.1.25.66
     restart: unless-stopped
     environment:
       REDIS_HOST: redis
@@ -147,7 +147,7 @@ services:
 
   # Governance plane — tenants, budgets, policies, webhooks, events, audit.
   cycles-admin:
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.63
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.64
     restart: unless-stopped
     environment:
       REDIS_HOST: redis
@@ -173,7 +173,7 @@ services:
 
   # Async webhook delivery and optional CyclesEvidence signing.
   cycles-events:
-    image: ghcr.io/runcycles/cycles-server-events:0.1.25.35
+    image: ghcr.io/runcycles/cycles-server-events:0.1.25.36
     restart: unless-stopped
     environment:
       REDIS_HOST: redis

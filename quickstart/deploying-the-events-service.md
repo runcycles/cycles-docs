@@ -23,7 +23,7 @@ docker compose -f docker-compose.full-stack.yml up
 
 Services: Redis (6379), Admin (7979), Runtime (7878), Events app port (7980), Events management/actuator (9980).
 
-Note that the admin repo's dev full-stack compose publishes the app port `7980` but not the management port `9980` — the actuator endpoints are only reachable from inside the compose network unless you add a `9980:9980` port mapping.
+Note that the admin repo's dev full-stack compose publishes the app port `7980` but not the management port `9980` — the actuator endpoints are only reachable from inside the compose network unless you add a port mapping. Use `127.0.0.1:9980:9980`, because this port has no authentication.
 
 ## Standalone deployment
 
@@ -35,10 +35,10 @@ docker run -d --name cycles-events \
   -e REDIS_PORT=6379 \
   -e REDIS_PASSWORD=your-redis-password \
   -e WEBHOOK_SECRET_ENCRYPTION_KEY=your-base64-key \
-  ghcr.io/runcycles/cycles-server-events:0.1.25.35
+  ghcr.io/runcycles/cycles-server-events:0.1.25.36
 ```
 
-The service does not need inbound traffic from applications or webhook targets; it sends webhook HTTP requests outbound. For local inspection, temporarily add `-p 9980:9980` and query the management endpoint from the host. In production, scrape `9980` from Prometheus on an internal network path and leave `7980` unpublished unless you have a specific internal use for the app port.
+The service does not need inbound traffic from applications or webhook targets; it sends webhook HTTP requests outbound. For local inspection, temporarily add `-p 127.0.0.1:9980:9980` and query the management endpoint from the host. In production, scrape `9980` from Prometheus on an internal network path and leave `7980` unpublished unless you have a specific internal use for the app port.
 
 ### From JAR
 

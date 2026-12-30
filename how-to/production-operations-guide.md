@@ -81,14 +81,14 @@ The Cycles Server is stateless. You can run multiple instances behind a load bal
 
 ```yaml
 cycles-server-1:
-  image: ghcr.io/runcycles/cycles-server:0.1.25.65
+  image: ghcr.io/runcycles/cycles-server:0.1.25.66
   environment:
     REDIS_HOST: redis-primary
     REDIS_PORT: 6379
     REDIS_PASSWORD: ${REDIS_PASSWORD}
 
 cycles-server-2:
-  image: ghcr.io/runcycles/cycles-server:0.1.25.65
+  image: ghcr.io/runcycles/cycles-server:0.1.25.66
   environment:
     REDIS_HOST: redis-primary
     REDIS_PORT: 6379
@@ -99,7 +99,7 @@ Any load balancing strategy works (round-robin, least-connections). No sticky se
 
 ### Health checks
 
-All three services (runtime, admin, events) enable Spring's dedicated Kubernetes liveness/readiness probes (`management.endpoint.health.probes.enabled=true`) and serve them at `/actuator/health/liveness` and `/actuator/health/readiness`. The probe endpoints are public (unauthenticated). Since 0.1.25.45, all **other** actuator endpoints — the aggregate `/actuator/health`, `/actuator/info`, and `/actuator/prometheus` — require the admin API key via the `X-Admin-API-Key` header.
+All three services (runtime, admin, events) enable Spring's dedicated Kubernetes liveness/readiness probes (`management.endpoint.health.probes.enabled=true`) and serve them at `/actuator/health/liveness` and `/actuator/health/readiness`. The probe endpoints are public (unauthenticated). On the runtime and admin servers, all **other** actuator endpoints — the aggregate `/actuator/health`, `/actuator/info`, and `/actuator/prometheus` — require the admin API key via the `X-Admin-API-Key` header since 0.1.25.45. The events service has no authentication on its management port `9980`, so keep that port private.
 
 ```bash
 # Cycles Server (Kubernetes probes, public)
@@ -170,7 +170,7 @@ The Events Service is safe to run as multiple instances. `BLMOVE` moves a claime
 
 ```yaml
 cycles-events-1:
-  image: ghcr.io/runcycles/cycles-server-events:0.1.25.35
+  image: ghcr.io/runcycles/cycles-server-events:0.1.25.36
   environment:
     REDIS_HOST: redis-primary
     REDIS_PORT: 6379
@@ -178,7 +178,7 @@ cycles-events-1:
     WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY}
 
 cycles-events-2:
-  image: ghcr.io/runcycles/cycles-server-events:0.1.25.35
+  image: ghcr.io/runcycles/cycles-server-events:0.1.25.36
   environment:
     REDIS_HOST: redis-primary
     REDIS_PORT: 6379
@@ -219,6 +219,11 @@ server {
 
     ssl_certificate /etc/ssl/certs/cycles.crt;
     ssl_certificate_key /etc/ssl/private/cycles.key;
+
+    # Health probes and metrics stay inside the network.
+    location ^~ /actuator {
+        return 404;
+    }
 
     location / {
         proxy_pass http://cycles-server:7878;
