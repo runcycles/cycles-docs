@@ -20,7 +20,7 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 | `cycles-server` (runtime) | v0.1.25.67 | 2026-12-30 |
 | `cycles-server-admin` | v0.1.25.66 | 2026-12-30 |
 | `cycles-server-events` | v0.1.25.36 | 2026-12-30 |
-| `cycles-dashboard` | v0.1.25.93 | 2026-12-30 |
+| `cycles-dashboard` | v0.1.25.94 | 2026-12-31 |
 
 **Client SDKs and plugins.** The language clients and plugin integrations are versioned independently from the protocol / server / dashboard tracks — they track the client API surface rather than the wire spec. Current releases:
 
@@ -206,6 +206,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Dashboard (`cycles-dashboard`)
 
+- **v0.1.25.94** (2026-12-31) — Bundles runtime 0.1.25.67 and admin 0.1.25.66 (events 0.1.25.36 is unchanged); the dashboard itself is unchanged. Both servers now read and write JSON only, so change API clients that send or ask for YAML before upgrading; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). No upgrade order is required from the 0.1.25.93 bundle. [Release notes](https://github.com/runcycles/cycles-dashboard/releases/tag/v0.1.25.94)
 - **v0.1.25.93** (2026-12-30) — **SECURITY:** bundles runtime 0.1.25.66, admin 0.1.25.64 and events 0.1.25.36, which fix CVE-2026-142547 in Jackson; the dashboard itself is unchanged. Upgrade soon, above all if you expose the runtime or admin server outside this bundle; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). No upgrade order is required from the 0.1.25.92 bundle. [Release notes](https://github.com/runcycles/cycles-dashboard/releases/tag/v0.1.25.93)
 - **v0.1.25.92** (2026-12-29) — Bundles runtime 0.1.25.65, admin 0.1.25.63 and events 0.1.25.35; dashboard features are unchanged. Admin 0.1.25.61 to 0.1.25.63 change what API keys with a `scope_filter` can do: a bare `*` entry matches nothing, and the filter now applies to `GET /v1/events` and the tenant webhook endpoints. Existing webhook subscriptions keep delivering, so review them along with your key filters; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). No upgrade order is required from the 0.1.25.91 bundle. The image is now built with Node 24, and building from source needs Node 22.22.2 or a later 22 release, 24.15 or a later 24 release, or 26 and up. [Release notes](https://github.com/runcycles/cycles-dashboard/releases/tag/v0.1.25.92)
 - **v0.1.25.91** (2026-12-09) — Bundles admin 0.1.25.60 (runtime 0.1.25.64 and events 0.1.25.34 unchanged). Because admin 0.1.25.60 makes `scope_prefix` match whole path segments, the Budgets **Scope prefix** box is labelled "(whole segments)" and points to **Search** for partial names, including from the empty state. Admin 0.1.25.60 also compares API key `scope_filter` entries with the lowercase scope path, so review entries with uppercase letters before upgrading; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). [Release notes](https://github.com/runcycles/cycles-dashboard/releases/tag/v0.1.25.91)
@@ -397,7 +398,7 @@ The default `commit_overage_policy` changed from **`REJECT`** to **`ALLOW_IF_AVA
 | Cycles Server (runtime) | v0.1.25.67 | Protocol v0.1.25 (runtime revision v0.1.25.20) plus CyclesEvidence v0.2.2 signer-authority layer |
 | Cycles Admin Server | v0.1.25.66 | Governance spec v0.1.25.51 |
 | Cycles Events Service | v0.1.25.36 | Shared Redis dispatch queue from producers, per-tenant send queues, and CyclesEvidence signing queue |
-| Cycles Dashboard | v0.1.25.93 | Bundles admin v0.1.25.64, runtime v0.1.25.66 and events v0.1.25.36 |
+| Cycles Dashboard | v0.1.25.94 | Bundles admin v0.1.25.66, runtime v0.1.25.67 and events v0.1.25.36 |
 
 The four language-client versions in the compatibility table are backward-compatible with server v0.1.23. Integration packages can require a newer client or server feature; follow each package's release notes. New v0.1.24 features (budget patch, policy patch, capped `ALLOW_IF_AVAILABLE` commits) require server v0.1.24+. New v0.1.25 features (event emission, webhook delivery, events service, `policy_id` / `deny_detail` on `reservation.denied`) require server v0.1.25.
 
