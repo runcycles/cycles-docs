@@ -35,7 +35,7 @@ Every response — error or success — also carries an `X-Cycles-Trace-Id` HTTP
 
 The runtime protocol defines 17 wire error codes (the `ErrorCode` enum in the runtime OpenAPI spec — `LIMIT_EXCEEDED` was added in spec v0.1.25.12, `TENANT_CLOSED` in spec v0.1.25.13). `TENANT_CLOSED` mirrors the governance/admin plane's lifecycle error of the same name — raised by the [tenant-close cascade](/protocol/tenant-close-cascade-semantics) against objects owned by closed tenants — so all 17 codes covered here are now part of the runtime wire contract. The admin-plane error enum has additional codes that aren't; see the admin OpenAPI spec for the full set.
 
-Each code has a specific HTTP status code and meaning.
+Each code has a specific meaning and HTTP status code. `INVALID_REQUEST` has two: `400`, and `415` for an unsupported `Content-Type`.
 
 ### INVALID_REQUEST (400)
 
@@ -47,6 +47,8 @@ Common causes:
 - Subject with only `dimensions` and no standard field (tenant, workspace, app, workflow, agent, toolset)
 - field values exceeding length limits
 - invalid parameter values
+
+A request body with an unsupported `Content-Type` returns the same code with status `415`. Send `Content-Type: application/json`.
 
 **What to do:** fix the request. This is not retryable without changes.
 
@@ -246,6 +248,7 @@ Since `cycles-server` 0.1.25.47 this is also the deliberate fail-closed response
 | INVALID_REQUEST | 400 | Malformed request |
 | UNAUTHORIZED | 401 | Invalid API key |
 | FORBIDDEN | 403 | Tenant mismatch |
+| INVALID_REQUEST | 415 | Unsupported `Content-Type` |
 
 ### Decide errors
 
@@ -256,6 +259,7 @@ Since `cycles-server` 0.1.25.47 this is also the deliberate fail-closed response
 | UNAUTHORIZED | 401 | Invalid API key |
 | FORBIDDEN | 403 | Tenant mismatch |
 | IDEMPOTENCY_MISMATCH | 409 | Same key, different payload |
+| INVALID_REQUEST | 415 | Unsupported `Content-Type` |
 
 Note: decide returns `200` with `decision: DENY` for budget-state conditions (insufficient remaining, debt, overdraft, and the "no budget exists at any scope" case — surfaced via `reason_code` from the [DecisionReasonCode enum](#decision-reason-codes)), not a `409` or `404` error. The same holds for a closed owning tenant (cycles-server 0.1.25.47+, spec v0.1.25.13): a fresh (non-replay) evaluation returns `200 decision=DENY reason_code=TENANT_CLOSED`, never `409 TENANT_CLOSED` — though a present-but-malformed tenant record fails closed with `500 INTERNAL_ERROR`. Request-validity errors like `UNIT_MISMATCH` are still returned as 400. The same applies to `POST /v1/reservations` when `dry_run=true`.
 
@@ -273,6 +277,7 @@ Note: decide returns `200` with `decision: DENY` for budget-state conditions (in
 | IDEMPOTENCY_MISMATCH | 409 | Same key, different payload |
 | UNAUTHORIZED | 401 | Invalid API key |
 | FORBIDDEN | 403 | Reservation owned by different tenant |
+| INVALID_REQUEST | 415 | Unsupported `Content-Type` |
 
 ### Release errors
 
@@ -285,6 +290,7 @@ Note: decide returns `200` with `decision: DENY` for budget-state conditions (in
 | NOT_FOUND | 404 | Reservation never existed |
 | UNAUTHORIZED | 401 | Invalid API key |
 | FORBIDDEN | 403 | Reservation owned by different tenant |
+| INVALID_REQUEST | 415 | Unsupported `Content-Type` |
 
 ### Extend errors
 
@@ -299,6 +305,7 @@ Note: decide returns `200` with `decision: DENY` for budget-state conditions (in
 | NOT_FOUND | 404 | Reservation never existed |
 | UNAUTHORIZED | 401 | Invalid API key |
 | FORBIDDEN | 403 | Reservation owned by different tenant |
+| INVALID_REQUEST | 415 | Unsupported `Content-Type` |
 
 ### Event errors
 
@@ -315,6 +322,7 @@ Note: decide returns `200` with `decision: DENY` for budget-state conditions (in
 | UNAUTHORIZED | 401 | Invalid API key |
 | FORBIDDEN | 403 | Tenant mismatch |
 | IDEMPOTENCY_MISMATCH | 409 | Same key, different payload |
+| INVALID_REQUEST | 415 | Unsupported `Content-Type` |
 
 For a fresh `/v1/events` request observed after the tenant's `CLOSED` flip, the runtime returns `409 TENANT_CLOSED`. Event creation has no dry-run mode, so this condition never becomes a `200 decision=DENY` response. A same-key replay of an event that succeeded before the close returns its original stored `201` response, and a malformed or undeterminable tenant record fails closed with `500 INTERNAL_ERROR`. In normal operation the auth filter may return `401` first because the close cascade also revokes tenant API keys.
 
@@ -371,6 +379,7 @@ Cycles provides 17 specific error codes that tell the client exactly what went w
 - **404** for missing resources (NOT_FOUND) — covers both missing reservations and missing budgets, distinguished by the `message` field
 - **409** for budget and state conflicts (BUDGET_EXCEEDED, BUDGET_FROZEN, BUDGET_CLOSED, TENANT_CLOSED, OVERDRAFT_LIMIT_EXCEEDED, DEBT_OUTSTANDING, RESERVATION_FINALIZED, IDEMPOTENCY_MISMATCH, MAX_EXTENSIONS_EXCEEDED)
 - **410** for expired reservations (RESERVATION_EXPIRED)
+- **415** for a request body with an unsupported `Content-Type` (INVALID_REQUEST)
 - **429** for rate limiting on public endpoints (LIMIT_EXCEEDED)
 - **500** for server errors (INTERNAL_ERROR)
 
