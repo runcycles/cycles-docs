@@ -15,10 +15,10 @@ Since the initial v0.1.25 Events & Webhooks release, each component has shipped 
 
 | Component | Version | Release date |
 |---|---|---|
-| Protocol spec (runtime) | v0.1.25 (document revision v0.1.25.19) | 2026-12-08 |
-| Governance spec (admin) | v0.1.25.50 | 2026-12-29 |
-| `cycles-server` (runtime) | v0.1.25.66 | 2026-12-30 |
-| `cycles-server-admin` | v0.1.25.64 | 2026-12-30 |
+| Protocol spec (runtime) | v0.1.25 (document revision v0.1.25.20) | 2026-12-30 |
+| Governance spec (admin) | v0.1.25.51 | 2026-12-30 |
+| `cycles-server` (runtime) | v0.1.25.67 | 2026-12-30 |
+| `cycles-server-admin` | v0.1.25.66 | 2026-12-30 |
 | `cycles-server-events` | v0.1.25.36 | 2026-12-30 |
 | `cycles-dashboard` | v0.1.25.93 | 2026-12-30 |
 
@@ -42,6 +42,8 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Protocol spec suite (v0.1.26)
 
+- **Runtime spec document revision v0.1.25.20** (2026-12-30) — documents the `415 INVALID_REQUEST` response to a request body with an unsupported `Content-Type`. Every server supports `application/json`. No schema or field change. `cycles-server` has returned it since 0.1.25.60.
+- **Governance spec v0.1.25.51** (2026-12-30) — documents the same `415` response for the admin operations that take a request body. No schema or field change. Implemented by `cycles-server-admin` 0.1.25.65.
 - **Governance spec v0.1.25.50** (2026-12-29) — the tenant webhook operations apply the API key's `scope_filter`. A filtered key can create and use only a subscription whose own `scope_filter` stays within the key's filter; otherwise the server returns `403 FORBIDDEN`, and the list omits it. Existing subscriptions keep delivering. No schema, field or status code change. Implemented by `cycles-server-admin` 0.1.25.63.
 - **Governance spec v0.1.25.49** (2026-12-28) — `GET /v1/events` applies the API key's `scope_filter`: a filtered key sees only events whose own scope its filter permits, and no events without a scope. No schema, field or status code change. Implemented by `cycles-server-admin` 0.1.25.62.
 - **Runtime spec document revision v0.1.25.19** (2026-12-08) — defines how the commit overage policy is resolved. A reservation or event that omits `overage_policy` (or sends `null`) inherits, in order: the `commit_overage_policy` of the deepest budget in the request's unit that sets one, the tenant's `default_commit_overage_policy`, then `ALLOW_IF_AVAILABLE`. The schema default `ALLOW_IF_AVAILABLE` is removed, so clients that need a specific policy must send it; values that are not an exact enum name return `400`. Governance policy-level `commit_overage_policy` is not applied yet.
@@ -62,6 +64,7 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Runtime server (`cycles-server`)
 
+- **v0.1.25.67** (2026-12-30) — **BEHAVIOR CHANGE: the API reads and writes JSON only.** A YAML request body now gets `415 INVALID_REQUEST`; it was accepted before, and unknown fields in it, such as a misspelled `overage_policy`, were silently ignored. Response bodies under `/v1` are always `application/json`, whatever the `Accept` header asks for. Before, a reservation request with `Accept: application/xml` held budget, but the client got an empty `403` instead of the reservation ID. Clients that send and accept `application/json` are unaffected; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.67)
 - **v0.1.25.66** (2026-12-30) — **SECURITY:** updates Jackson to 2.21.10 and 3.1.10, which fixes CVE-2026-142547: crafted JSON could use excessive CPU. No API key is needed, because the public health probes also parse a request body, so upgrade soon; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). No API or configuration change. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.66)
 - **v0.1.25.65** (2026-12-28) — **SECURITY:** updates Spring Boot to 4.0.11 and Tomcat to 11.0.30, which fix CVE-2026-59414 and CVE-2026-118028. The server does not use the affected features. No API or configuration change. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.65)
 - **v0.1.25.64** (2026-12-09) — **SECURITY: API key `scope_filter` is enforced on runtime endpoints** (runtime spec 0.1.25.17; built as 0.1.25.63, first published in this release). A scoped key can only reserve, decide, post events, and read or settle reservations inside its filter; other requests return `403 FORBIDDEN`, and list and balance reads omit out-of-filter rows. **BEHAVIOR CHANGE:** requests that omit `overage_policy` now follow the `commit_overage_policy` of the deepest budget in the request's unit that sets one, then the tenant default, then `ALLOW_IF_AVAILABLE` (runtime spec 0.1.25.19); numeric policy values return `400`. Review key filters and budget policies before upgrading. [Release notes](https://github.com/runcycles/cycles-server/releases/tag/v0.1.25.64)
@@ -108,6 +111,8 @@ The four current language SDKs are validated against runtime spec revision 0.1.2
 
 ### Admin server (`cycles-server-admin`)
 
+- **v0.1.25.66** (2026-12-30) — **BEHAVIOR CHANGE: the API reads and writes JSON only.** A YAML request body now gets `415 INVALID_REQUEST`; it was accepted before, and unknown fields in it were silently ignored. Response bodies under `/v1` are always `application/json`, whatever the `Accept` header asks for. Before, a request to create an API key with `Accept: application/xml` created the key, but the client got an empty `406` instead of the secret. Clients that send and accept `application/json` are unaffected; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.66)
+- **v0.1.25.65** (2026-12-30) — A path that does not exist now returns `404 NOT_FOUND`, and a request body with an unsupported or missing `Content-Type` returns `415 INVALID_REQUEST` (governance spec 0.1.25.51). Both returned `500 INTERNAL_ERROR` and logged an error, which could trigger alerts. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.65)
 - **v0.1.25.64** (2026-12-30) — **SECURITY:** updates Jackson to 2.21.10 and 3.1.10, which fixes CVE-2026-142547: crafted JSON could use excessive CPU. No API key is needed, because the public health probes also parse a request body, so upgrade soon; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). No API or configuration change. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.64)
 - **v0.1.25.63** (2026-12-29) — **SECURITY: tenant webhooks apply the API key's `scope_filter`**, as governance spec 0.1.25.50 defines. A filtered key with `webhooks:write` could previously subscribe to every budget, reservation and tenant event of its tenant. **BEHAVIOR CHANGE:** such a key now gets `403` for a subscription that reaches beyond its filter, including one without a `scope_filter`. Existing subscriptions keep delivering, so review them; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.63)
 - **v0.1.25.62** (2026-12-28) — **SECURITY: `GET /v1/events` applies the API key's `scope_filter`**, as governance spec 0.1.25.49 defines. A filtered key with `events:read` could previously read every budget, reservation and tenant event of its tenant. **BEHAVIOR CHANGE:** such a key no longer sees events outside its filter or events without a scope, including all `tenant.*` events; see the [operator-action matrix](/how-to/upgrading-cycles#operator-action-matrix). Tenant webhook subscriptions apply the key's filter from 0.1.25.63. [Release notes](https://github.com/runcycles/cycles-server-admin/releases/tag/v0.1.25.62)
@@ -389,8 +394,8 @@ The default `commit_overage_policy` changed from **`REJECT`** to **`ALLOW_IF_AVA
 | `@runcycles/mcp-server` | 0.6.1 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | `@runcycles/openclaw-budget-guard` | 0.9.0 | v0.1.23+, v0.1.24+, v0.1.25+ |
 | Cycles Budget Guard for Claude Code | 0.2.1 | v0.1.23+, v0.1.24+, v0.1.25+; companion MCP server 0.6.1 |
-| Cycles Server (runtime) | v0.1.25.66 | Protocol v0.1.25 (runtime revision v0.1.25.19) plus CyclesEvidence v0.2.2 signer-authority layer |
-| Cycles Admin Server | v0.1.25.64 | Governance spec v0.1.25.50 |
+| Cycles Server (runtime) | v0.1.25.67 | Protocol v0.1.25 (runtime revision v0.1.25.20) plus CyclesEvidence v0.2.2 signer-authority layer |
+| Cycles Admin Server | v0.1.25.66 | Governance spec v0.1.25.51 |
 | Cycles Events Service | v0.1.25.36 | Shared Redis dispatch queue from producers, per-tenant send queues, and CyclesEvidence signing queue |
 | Cycles Dashboard | v0.1.25.93 | Bundles admin v0.1.25.64, runtime v0.1.25.66 and events v0.1.25.36 |
 
@@ -400,6 +405,7 @@ The four language-client versions in the compatibility table are backward-compat
 
 | Feature | Minimum component |
 |---|---|
+| Request and response bodies are JSON only | `cycles-server` v0.1.25.67, `cycles-server-admin` v0.1.25.66 |
 | API key `scope_filter` enforced on runtime endpoints | `cycles-server` v0.1.25.64 (runtime spec revision v0.1.25.17) |
 | Budget-level `commit_overage_policy` applied when a request omits `overage_policy` | `cycles-server` v0.1.25.64 (runtime spec revision v0.1.25.19) |
 | `with_cycles` subject fallback to client defaults (Rust) | `runcycles` (Rust) 0.3.3 |
