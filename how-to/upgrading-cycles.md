@@ -18,7 +18,7 @@ The [changelog](/changelog) is the current version and release-history authority
 | Runtime server | `0.1.25.67` | Runtime specification `0.1.25.20` |
 | Admin server | `0.1.25.66` | Governance specification `0.1.25.51` |
 | Events service | `0.1.25.36` | Shared v0.1.25 Redis event, delivery, and evidence records |
-| Dashboard | `0.1.25.93` | Current admin, runtime, and evidence views |
+| Dashboard | `0.1.25.94` | Current admin, runtime, and evidence views |
 
 Client SDK and integration versions are listed in the [current version matrix](/changelog#current-versions). They can be upgraded independently unless their release notes require a newer server feature.
 
