@@ -54,6 +54,12 @@ e.is_unit_mismatch()
 e.is_retryable()
 ```
 
+::: warning Use 0.5.5 or later
+With `runcycles` 0.5.1 to 0.5.4, `request_id` and `details` are `None` for errors from current servers, because those versions reject an error body that has a `trace_id`. They also send a refused commit again. Upgrade to 0.5.5.
+:::
+
+`error_code` holds the code exactly as the server sent it, including codes that your client version does not know.
+
 ## Handling DENY decisions
 
 When a reservation is denied, the decorated function does not execute. An exception is raised instead.
@@ -192,7 +198,7 @@ with CyclesClient(config) as client:
         # Network failure (status == -1) — retry with backoff
         logger.warning("Transport error: %s", response.error_message)
     else:
-        # Client error (4xx) — do not retry
+        # Client error (4xx) — do not retry, except 429 (rate limited): wait for Retry-After
         # 409 = budget exceeded, debt outstanding, overdraft limit exceeded
         # 400 = invalid request, unit mismatch
         # 410 = reservation expired
@@ -276,7 +282,7 @@ async def cycles_error_handler(request: Request, exc: CyclesProtocolError):
 | `INTERNAL_ERROR` (500) | Yes | Retry with exponential backoff. |
 | Transport error | Yes | Retry with exponential backoff. |
 
-Use `e.is_retryable()` to check programmatically — it returns `True` for `INTERNAL_ERROR`, `UNKNOWN`, and any 5xx status.
+Use `e.is_retryable()` to check programmatically — it returns `True` for `INTERNAL_ERROR`, `LIMIT_EXCEEDED` (429), `UNKNOWN`, and any 5xx status.
 
 ## Error handling checklist
 
