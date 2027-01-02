@@ -486,7 +486,7 @@ with CyclesClient(config) as client:
         # Network failure — retry with backoff
         logger.warning("Transport error: %s", response.error_message)
     else:
-        # Client error (4xx) — do not retry
+        # Client error (4xx) — do not retry, except 429 (rate limited): wait for Retry-After
         # 409 = budget exceeded, debt outstanding, overdraft limit exceeded
         # 400 = invalid request, unit mismatch
         # 410 = reservation expired
@@ -507,7 +507,7 @@ if (response.is2xx()) {
     log.warn("Cycles server error: {}", response.getErrorMessage());
     return retryOrFallback();
 } else {
-    // Client error (4xx) — do not retry
+    // Client error (4xx) — do not retry, except 429 (rate limited): wait for Retry-After
     // 409 = budget exceeded, debt outstanding, overdraft limit exceeded
     // 400 = invalid request, unit mismatch
     // 410 = reservation expired
@@ -526,7 +526,7 @@ if (response.isSuccess) {
   // Server error or network failure — retry with backoff
   console.warn(`Cycles server error: ${response.errorMessage}`);
 } else {
-  // Client error (4xx) — do not retry
+  // Client error (4xx) — do not retry, except 429 (rate limited): wait for Retry-After
   // 409 = budget exceeded, debt outstanding, overdraft limit exceeded
   // 400 = invalid request, unit mismatch
   // 410 = reservation expired
@@ -553,7 +553,7 @@ if (response.isSuccess) {
 | `INTERNAL_ERROR` (500) | Yes | Retry with exponential backoff. |
 | Transport error | Yes | Retry with exponential backoff. |
 
-In Python and TypeScript, use `e.is_retryable()` / `e.isRetryable()` to check programmatically — it returns `true` for `INTERNAL_ERROR`, `UNKNOWN`, and any 5xx status.
+In Python and TypeScript, use `e.is_retryable()` / `e.isRetryable()` to check programmatically — it returns `true` for `INTERNAL_ERROR`, `LIMIT_EXCEEDED` (429), `UNKNOWN`, and any 5xx status.
 
 ## Error handling checklist
 

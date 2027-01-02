@@ -49,7 +49,7 @@ e.isReservationExpired();
 e.isReservationFinalized();
 e.isIdempotencyMismatch();
 e.isUnitMismatch();
-e.isRetryable();           // true for INTERNAL_ERROR, UNKNOWN, or 5xx status
+e.isRetryable();           // true for INTERNAL_ERROR, LIMIT_EXCEEDED, UNKNOWN, or 5xx status
 ```
 
 ## Transport failures (status -1)
@@ -287,7 +287,7 @@ try {
 } catch (err) {
   if (err instanceof CyclesProtocolError) {
     if (err.isRetryable()) {
-      // INTERNAL_ERROR, UNKNOWN, or 5xx — safe to retry with backoff
+      // INTERNAL_ERROR, LIMIT_EXCEEDED, UNKNOWN, or 5xx — safe to retry with backoff
       return retryLater(err.retryAfterMs);
     }
     if (err.isBudgetExceeded()) {
